@@ -22,7 +22,7 @@ An expensive function becomes a few nanoseconds per call after a one-line fit, w
 Example: a 160-term Riemann-zeta sum on `[2, 10]` runs at about 1 Mevals/s in C++. Fit it to `1e-10` relative error, and treeweave evaluates it at 200 to 300 Mevals/s in batch and 900 to 1,700 Mevals/s on sorted input from C, C++ and Python (CI runner). For the same accuracy, a Chebyshev series needs degree 26 to 27, a spline needs 512 to 32,768 knots and a linear lookup table needs 524,288 knots. The [comparison page](https://diamondinoia.github.io/treeweave/comparison.html) has the rules and the full table.
 
 <!-- bench-summary -->
-Against 16 native interpolators in 5 languages, each grown until it meets the same tolerance, treeweave's throughput is 1.1× to 54× theirs in batch, 1.7× to 47× on sorted batches, and 0.28× to 18× one point at a time. Against baobzi, the library that inspired treeweave, from C: 4.0× in batch, 6.8× on sorted batches, 1.3× one point at a time. The benchmark-showcase CI workflow writes these numbers; see [Benchmarks](#benchmarks).
+Against 16 native interpolators in 5 languages, each grown until it meets the same tolerance, treeweave's throughput is 1.0× to 57× theirs in batch, 1.7× to 100× on sorted batches, and 0.27× to 18× one point at a time. Against baobzi, the library that inspired treeweave, from C: 3.8× in batch, 7.0× on sorted batches, 1.3× one point at a time. The benchmark-showcase CI workflow writes these numbers; see [Benchmarks](#benchmarks).
 <!-- /bench-summary -->
 
 ## Benchmarks
@@ -50,28 +50,28 @@ Each language's own interpolator fits the same function: numpy `Chebyshev.interp
 <!-- bench-table -->
 | Language | Method | Size | Max err / max\|f\| | Max rel err | Single (Mevals/s) | Batch (Mevals/s) | Sorted batch (Mevals/s) |
 |---|---|---|---|---|---|---|---|
-| C | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 63.2 | 217 | 975 |
-| C | GSL gsl_cheb | degree 26 | 4.7e-11 | 5.0e-11 | 24.7 (2.6×) | 24.7 (8.8×) | 24.6 (40×) |
-| C | GSL cubic spline | 32768 knots | 7.8e-11 | 7.8e-11 | 8.2 (7.7×) | 8.1 (27×) | 89.3 (11×) |
-| C | GSL linear | 524288 knots | 3.1e-11 | 3.1e-11 | 4.0 (16×) | 4.0 (54×) | 50.5 (19×) |
-| C | baobzi | order 10, tol 1e-08 | 4.5e-11 | 6.2e-11 | 49.4 (1.3×) | 54.6 (4.0×) | 144 (6.8×) |
-| C++ | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 334 | 246 | 743 |
-| C++ | Boost.Math chebyshev_transform | degree 27 | 1.1e-11 | 1.3e-11 | 41.3 (8.1×) | 41.2 (6.0×) | 48.5 (15×) |
-| C++ | Boost.Math cubic B-spline | 1024 knots | 8.3e-11 | 8.4e-11 | 84.3 (4.0×) | 83.6 (2.9×) | 83.8 (8.9×) |
-| C++ | Boost.Math quintic B-spline | 512 knots | 3.2e-12 | 3.2e-12 | 19.1 (18×) | 19.1 (13×) | 19.1 (39×) |
-| Python | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 0.9 | 173 | 513 |
-| Python | numpy Chebyshev | degree 26 | 4.7e-11 | 5.0e-11 | 0.1 (6.9×) | 10.3 (17×) | 11.9 (43×) |
-| Python | SciPy CubicSpline | 2048 knots | 2.0e-11 | 2.0e-11 | 0.1 (6.3×) | 11.1 (16×) | 101 (5.1×) |
-| Python | SciPy quintic B-spline | 512 knots | 2.0e-11 | 2.0e-11 | 0.2 (4.6×) | 5.5 (31×) | 11.0 (47×) |
-| Python | numpy.interp | 524288 knots | 3.0e-11 | 3.0e-11 | 0.6 (1.5×) | 3.6 (48×) | 80.2 (6.4×) |
-| Julia | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 41.8 | 155 | 542 |
-| Julia | FastChebInterp.jl | degree 26 | 5.6e-11 | 8.5e-11 | 59.6 (0.7×) | 63.7 (2.4×) | 63.4 (8.6×) |
-| Julia | Interpolations.jl cubic | 65536 knots | 4.4e-11 | 4.4e-11 | 87.0 (0.48×) | 90.2 (1.7×) | 90.4 (6.0×) |
-| Julia | Interpolations.jl linear | 524288 knots | 3.1e-11 | 3.1e-11 | 151 (0.28×) | 147 (1.1×) | 323 (1.7×) |
-| Octave | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 9e-04 | 94.5 | 163 |
-| Octave | spline | 2048 knots | 2.0e-11 | 2.0e-11 | 2e-03 (0.39×) | 6.8 (14×) | 16.6 (9.8×) |
-| Octave | pchip | 4096 knots | 4.6e-11 | 4.6e-11 | 2e-03 (0.42×) | 7.3 (13×) | 16.6 (9.8×) |
-| Octave | interp1 linear | 524288 knots | 3.1e-11 | 3.1e-11 | 1e-04 (8.2×) | 3.8 (25×) | 18.8 (8.7×) |
+| C | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 63.1 | 211 | 990 |
+| C | GSL gsl_cheb | degree 26 | 4.7e-11 | 5.0e-11 | 24.8 (2.5×) | 24.7 (8.5×) | 24.7 (40×) |
+| C | GSL cubic spline | 32768 knots | 7.8e-11 | 7.8e-11 | 8.2 (7.7×) | 8.3 (26×) | 81.4 (12×) |
+| C | GSL linear | 524288 knots | 3.1e-11 | 3.1e-11 | 4.1 (15×) | 4.1 (51×) | 50.7 (20×) |
+| C | baobzi | order 10, tol 1e-08 | 4.5e-11 | 6.2e-11 | 49.3 (1.3×) | 54.8 (3.8×) | 141 (7.0×) |
+| C++ | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 235 | 186 | 517 |
+| C++ | Boost.Math chebyshev_transform | degree 27 | 1.1e-11 | 1.3e-11 | 25.4 (9.2×) | 25.9 (7.2×) | 30.0 (17×) |
+| C++ | Boost.Math cubic B-spline | 1024 knots | 8.3e-11 | 8.4e-11 | 59.4 (4.0×) | 59.1 (3.1×) | 58.8 (8.8×) |
+| C++ | Boost.Math quintic B-spline | 512 knots | 3.2e-12 | 3.2e-12 | 13.2 (18×) | 13.5 (14×) | 13.7 (38×) |
+| Python | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 0.8 | 203 | 930 |
+| Python | numpy Chebyshev | degree 26 | 4.7e-11 | 5.0e-11 | 0.1 (6.6×) | 23.4 (8.7×) | 18.8 (49×) |
+| Python | SciPy CubicSpline | 2048 knots | 2.0e-11 | 2.0e-11 | 0.1 (6.1×) | 10.1 (20×) | 87.2 (11×) |
+| Python | SciPy quintic B-spline | 512 knots | 2.0e-11 | 2.0e-11 | 0.2 (4.8×) | 5.2 (39×) | 9.3 (100×) |
+| Python | numpy.interp | 524288 knots | 3.0e-11 | 3.0e-11 | 0.5 (1.4×) | 3.6 (57×) | 78.6 (12×) |
+| Julia | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 42.5 | 148 | 548 |
+| Julia | FastChebInterp.jl | degree 26 | 5.6e-11 | 8.5e-11 | 60.2 (0.71×) | 63.5 (2.3×) | 68.5 (8.0×) |
+| Julia | Interpolations.jl cubic | 16384 knots | 3.8e-12 | 5.1e-12 | 87.3 (0.49×) | 90.6 (1.6×) | 90.3 (6.1×) |
+| Julia | Interpolations.jl linear | 524288 knots | 2.9e-11 | 3.0e-11 | 158 (0.27×) | 144 (1.0×) | 314 (1.7×) |
+| Octave | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 1e-03 | 99.0 | 177 |
+| Octave | spline | 2048 knots | 3.4e-11 | 3.4e-11 | 2e-03 (0.4×) | 7.1 (14×) | 17.4 (10×) |
+| Octave | pchip | 16384 knots | 6.8e-13 | 6.8e-13 | 2e-03 (0.61×) | 6.2 (16×) | 17.4 (10×) |
+| Octave | interp1 linear | 524288 knots | 3.0e-11 | 3.0e-11 | 1e-04 (7.8×) | 4.1 (24×) | 20.1 (8.8×) |
 <!-- /bench-table -->
 
 See the [performance guide](https://diamondinoia.github.io/treeweave/guides/performance.html) for throughput and latency details.
