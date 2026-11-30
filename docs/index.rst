@@ -38,6 +38,7 @@ Call it from C++, header-only or compiled. C, Fortran, Python, Julia, MATLAB/Oct
    guides/options
    guides/cmake
    guides/performance
+   guides/fit_demo
    guides/dispatch
    guides/guru
    comparison

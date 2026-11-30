@@ -63,6 +63,7 @@ html_theme_options = {
 # diagrams stay aligned (see docs/_static/custom.css).
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
+html_js_files = ["fitdemo/fitdemo.js"]
 
 # RTD theme reads these to render the "Edit on GitHub" link on every page.
 html_context = {

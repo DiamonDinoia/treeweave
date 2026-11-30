@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Generate the cross-language zeta benchmark charts from per-language YAML.
+"""Generate the cross-language Landau benchmark charts from per-language YAML.
 
-Each benchmark in the zeta family (one per binding: C, C++, Fortran, Python,
+Each benchmark in the family (one per binding: C, C++, Fortran, Python,
 Julia, Octave, JS) writes a YAML file when the ``TREEWEAVE_BENCH_YAML``
-environment variable names a path; see benchmarks/zeta_bench.cpp for the
+environment variable names a path; see benchmarks/landau_bench.cpp for the
 schema. This script loads every ``*.yaml`` in ``--results-dir``, keyed by each
 file's own ``language`` field and not by its path, then emits a family of SVG bar
 charts to ``--output-dir``.
@@ -30,14 +30,16 @@ is labelled with the within-language **speedup** instead (native = 1× baseline,
 treeweave = N×); the throughput chart also marks the 1 Meval/s line.
 
 The README embeds the three treeweave-vs-native throughput charts (single,
-batch, sorted). Even a minimal native Riemann-zeta eval is tens-to-hundreds of
-pow()s, so treeweave wins in every mode; the docs guide embeds the fuller latency
+batch, sorted). Even a minimal native recomputation (a direct Landau
+quadrature) costs orders of magnitude more than a polynomial eval, so
+treeweave wins in every mode; the docs guide embeds the fuller latency
 and batch-vs-sorted set.
 
 A third framing compares treeweave with each language's native interpolator
 (numpy Chebyshev, FastChebInterp.jl, Boost.Math, GSL, Octave spline, and
-baobzi in C), read from the optional ``interp`` list in each YAML. Every
-baseline is grown until it meets the same tolerance before it is timed. With
+baobzi in C), read from the optional ``interp`` list in each YAML. Grown
+baselines are grown to the same tolerance before they are timed. Direct library
+calls (Boost, SciPy) are evaluated as they are. With
 ``--readme`` the script also rewrites the README blocks between the
 ``<!-- bench-summary -->`` and ``<!-- bench-table -->`` marker pairs.
 
@@ -252,12 +254,16 @@ def chart_interp(records, mode: str, out: Path) -> None:
     """treeweave vs every native interpolator, one row per (language, method)."""
     labels, values, colors, texts = [], [], [], []
     for lang, rec, baselines in interp_rows(records):
+        if not rec.get("converged", True):
+            continue  # a missed-tolerance treeweave fit has no rates to compare against
         tw = float(rec[mode]["treeweave_mevals_s"])
         labels.append(f"{LANGUAGE_LABELS[lang]}: treeweave")
         values.append(tw)
         colors.append(C_TREEWEAVE)
         texts.append(_fmt(tw, "mevals"))
         for bl in baselines:
+            if not bl.get("converged", True):
+                continue  # a cap-miss row has no rate, and no speedup
             rate = float(bl[mode])
             labels.append(f"{LANGUAGE_LABELS[lang]}: {bl['name']}")
             values.append(rate)
@@ -281,7 +287,7 @@ def chart_interp(records, mode: str, out: Path) -> None:
     ax.invert_yaxis()
     ax.set_xlabel("Throughput (Mevals/s, log scale)")
     ax.set_title(
-        f"Riemann-zeta {MODES[mode]}\ntreeweave vs native interpolators, higher is better",
+        f"Landau density {MODES[mode]}\ntreeweave vs native interpolators, higher is better",
         fontsize=13,
         fontweight="bold",
         pad=12,
@@ -307,21 +313,33 @@ def summary_markdown(records) -> tuple[str, str]:
         "|---|---|---|---|---|---|---|---|",
     ]
     for lang, rec, baselines in rows:
+        tw_ok = rec.get("converged", True)  # old YAML has no key: converged
         tw = {m: float(rec[m]["treeweave_mevals_s"]) for m in MODES}
+        tw_cells = (
+            " | ".join(_fmt(tw[m], "mevals") for m in MODES)
+            if tw_ok
+            else " | ".join("not converged" for _ in MODES)
+        )
         table.append(
             f"| {LANGUAGE_LABELS[lang]} | treeweave | tol {float(rec['tol']):.0e} | "
             f"{float(rec['relmax_err']):.1e} | {float(rec['max_rel_err']):.1e} | "
-            + " | ".join(_fmt(tw[m], "mevals") for m in MODES)
+            + tw_cells
             + " |"
         )
         for bl in baselines:
+            bl_ok = bl.get("converged", True)
             cells = []
             for m in MODES:
                 rate = float(bl[m])
-                (baobzi if bl["name"] == "baobzi" else native).setdefault(m, []).append(
-                    tw[m] / rate
-                )
-                cells.append(f"{_fmt(rate, 'mevals')} ({_speedup(tw[m], rate)})")
+                if not bl_ok:
+                    cells.append("not converged")
+                elif tw_ok:
+                    (baobzi if bl["name"] == "baobzi" else native).setdefault(
+                        m, []
+                    ).append(tw[m] / rate)
+                    cells.append(f"{_fmt(rate, 'mevals')} ({_speedup(tw[m], rate)})")
+                else:  # converged baseline, missed-tolerance treeweave fit: rate, no speedup
+                    cells.append(_fmt(rate, "mevals"))
             table.append(
                 f"| {LANGUAGE_LABELS[lang]} | {bl['name']} | {bl['size']} | "
                 f"{float(bl['relmax_err']):.1e} | {float(bl['max_rel_err']):.1e} | "
@@ -337,13 +355,25 @@ def summary_markdown(records) -> tuple[str, str]:
             else f"{_fmt(lo, 'speedup')} to {_fmt(hi, 'speedup')}"
         )
 
-    n_native = sum(bl["name"] != "baobzi" for _, _, bls in rows for bl in bls)
+    n_native = sum(
+        bl["name"] != "baobzi"
+        for _, rec, bls in rows
+        for bl in bls
+        if bl.get("converged", True) and rec.get("converged", True)
+    )
     lines = [
-        f"Against {n_native} native interpolators in {len(rows)} languages, each grown until it "
-        f"meets the same tolerance, treeweave's throughput is {span(native['multi_eval'])} "
-        f"theirs in batch, {span(native['sorted_eval'])} on sorted batches, and "
-        f"{span(native['single_eval'])} one point at a time."
+        "Grown baselines are grown to the same tolerance. Direct library calls "
+        "(Boost, SciPy) are evaluated as they are.",
     ]
+    if native:
+        lines.append(
+            f"Against {n_native} native baselines in {len(rows)} languages, "
+            f"treeweave's throughput is {span(native['multi_eval'])} theirs in batch."
+        )
+        lines.append(
+            f"The ratio is {span(native['sorted_eval'])} on sorted batches and "
+            f"{span(native['single_eval'])} one point at a time."
+        )
     if baobzi:
         lines.append(
             f"Against baobzi, the library that inspired treeweave, from C: {span(baobzi['multi_eval'])} in batch, "
@@ -356,14 +386,23 @@ def summary_markdown(records) -> tuple[str, str]:
 
 
 def update_readme(readme: Path, summary: str, table: str) -> None:
-    """Replace the text between each marker pair; a missing pair is an error."""
+    """Replace the text between each marker pair the file has. A missing pair
+    is skipped by name; a file with none of the known blocks is an error."""
     text = readme.read_text()
+    updated = False
     for tag, body in (("bench-summary", summary), ("bench-table", table)):
         begin, end = f"<!-- {tag} -->", f"<!-- /{tag} -->"
         i, j = text.find(begin), text.find(end)
         if i < 0 or j < i:
-            sys.exit(f"Error: {readme} has no {begin} ... {end} block")
+            print(f"  Skipped {tag}: {readme} has no {begin} ... {end} block")
+            continue
         text = text[: i + len(begin)] + "\n" + body + "\n" + text[j:]
+        updated = True
+    if not updated:
+        sys.exit(
+            f"Error: {readme} has no bench-summary or bench-table block; "
+            "nothing to update"
+        )
     readme.write_text(text)
     print(f"  Updated {readme}")
 
@@ -373,7 +412,7 @@ def update_readme(readme: Path, summary: str, table: str) -> None:
 
 def chart_tw_vs_native(records, mode: str, metric: str, out: Path) -> None:
     """treeweave vs its native baseline, one grouped pair per language."""
-    langs = _present(records, mode)
+    langs = [l for l in _present(records, mode) if records[l].get("converged", True)]
     if not langs:
         return
     tw_vals, nat_vals, speedups = [], [], []
@@ -402,11 +441,11 @@ def chart_tw_vs_native(records, mode: str, metric: str, out: Path) -> None:
             "mevals",
             "higher is better",
         )
-        title = f"Riemann-zeta {MODES[mode]}\nthroughput, {sense}"
+        title = f"Landau density {MODES[mode]}\nthroughput, {sense}"
         vline = (1.0, "1 Meval/s")
     else:
         xlabel, unit, sense = "Latency (ns/eval, log scale)", "ns", "lower is better"
-        title = f"Riemann-zeta {MODES[mode]}\nlatency, {sense}"
+        title = f"Landau density {MODES[mode]}\nlatency, {sense}"
 
     grouped_barh(
         out,
@@ -427,7 +466,11 @@ def chart_sorted_vs_unsorted(records, metric: str, out: Path) -> None:
     evaluates; the ``sorted batch`` path takes points already in ascending order
     (1-D only) and streams straight through the leaves, skipping that sort.
     """
-    langs = _present(records, "multi_eval", "sorted_eval")
+    langs = [
+        l
+        for l in _present(records, "multi_eval", "sorted_eval")
+        if records[l].get("converged", True)
+    ]
     if not langs:
         return
     uns_vals, srt_vals = [], []
@@ -534,6 +577,61 @@ def self_test() -> None:
     assert exits(require_all_interp, partial)
     print("PASS: a missing language blocks the README rewrite")
 
+    nan = float("nan")
+    # A baseline that hit its growth cap: converged false, rates NaN.
+    bad_bl = {**full["c"]["interp"][0], "converged": False, **{m: nan for m in MODES}}
+    bad_rows = {**full, "c": {**full["c"], "interp": [bad_bl]}}
+    summary, table = summary_markdown(bad_rows)
+    row = next(l for l in table.splitlines() if l.startswith("| C | x |"))
+    assert row.count("not converged") == 3 and "nan" not in row, row
+    assert "Against 4 native baselines" in summary, summary
+    print("PASS: a cap-miss baseline row shows not converged and keeps no ratio")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        svg = Path(tmp) / "interp.svg"
+        chart_interp(bad_rows, "single_eval", svg)
+        text = svg.read_text()
+        assert "C: x" not in text and "nan" not in text, text
+        print("PASS: a cap-miss baseline row is left out of the chart")
+
+        # A treeweave fit that missed the tolerance: no rate, no ratio for its language.
+        bad_tw = {
+            **full["python"],
+            "converged": False,
+            **{m: {**full["python"][m], "treeweave_mevals_s": nan} for m in MODES},
+        }
+        bad_tw_rows = {**full, "python": bad_tw}
+        summary, table = summary_markdown(bad_tw_rows)
+        trow = next(
+            l for l in table.splitlines() if l.startswith("| Python | treeweave |")
+        )
+        assert trow.count("not converged") == 3 and "nan" not in trow, trow
+        prow = next(l for l in table.splitlines() if l.startswith("| Python | x |"))
+        assert "nan" not in prow and "×" not in prow and "10.0" in prow, prow
+        assert "Against 4 native baselines" in summary, summary
+        svg = Path(tmp) / "interp2.svg"
+        chart_interp(bad_tw_rows, "single_eval", svg)
+        text = svg.read_text()
+        assert (
+            "Python: treeweave" not in text
+            and "Python: x" not in text
+            and "nan" not in text
+        ), text
+        print("PASS: a missed-tolerance treeweave record keeps no rate or ratio")
+
+        # Old YAML without a converged key renders identically to converged: true.
+        old = summary_markdown(full)
+        new = {
+            **full,
+            "c": {
+                **full["c"],
+                "converged": True,
+                "interp": [{**full["c"]["interp"][0], "converged": True}],
+            },
+        }
+        assert summary_markdown(new) == old
+        print("PASS: old YAML without a converged key means converged")
+
     with tempfile.TemporaryDirectory() as tmp:
         readme = Path(tmp) / "README.md"
         readme.write_text("# x\n")
@@ -549,10 +647,23 @@ def self_test() -> None:
         assert readme.read_text() == once and "old" not in once and once.endswith("c\n")
         print("PASS: the README rewrite replaces both blocks and is idempotent")
 
+        # A README that keeps bench-summary but drops the bench-table block is a
+        # valid, user-made layout: update only the block that is present.
+        readme2 = Path(tmp) / "README_summary_only.md"
+        readme2.write_text(
+            "a\n<!-- bench-summary -->\nold\n<!-- /bench-summary -->\ntail\n"
+        )
+        assert not exits(update_readme, readme2, summary, table)
+        got2 = readme2.read_text()
+        assert "<!-- bench-table -->" not in got2
+        assert got2.count(summary) == 1 and "old" not in got2
+        assert got2.endswith("tail\n")
+        print("PASS: a README without the bench-table block skips only that block")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Generate cross-language zeta benchmark charts"
+        description="Generate cross-language Landau benchmark charts"
     )
     parser.add_argument(
         "--results-dir",

@@ -1,6 +1,6 @@
 name: Benchmark Showcase
 
-# Builds each language's zeta benchmark, has each emit a machine-readable YAML
+# Builds each language's benchmark, has each emit a machine-readable YAML
 # (via the TREEWEAVE_BENCH_YAML env var), then aggregates the per-language
 # results into cross-language speedup SVGs that are force-pushed to the
 # orphaned `benchmark-results` branch — so the README and the docs can embed
@@ -31,7 +31,7 @@ jobs:
   bench:
     name: Bench (${{ matrix.lang }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -111,19 +111,19 @@ jobs:
           case "${{ matrix.lang }}" in
             c)
               cmake --preset bench -DTREEWEAVE_BENCH_BASELINES=ON -DCMAKE_PREFIX_PATH="$BAOBZI_PREFIX" && cmake --build build/bench -j
-              bin=$(find build/bench -type f -name treeweave_c_zeta_bench -perm -u+x | head -1)
+              bin=$(find build/bench -type f -name treeweave_c_landau_bench -perm -u+x | head -1)
               [[ -n "$bin" ]] || { echo "::error::C bench binary not found under build/bench"; exit 1; }
               TREEWEAVE_BENCH_YAML="$yaml" "$bin"
               ;;
             cpp)
               cmake --preset bench -DTREEWEAVE_BENCH_BASELINES=ON -DCMAKE_PREFIX_PATH="$BAOBZI_PREFIX" && cmake --build build/bench -j
-              bin=$(find build/bench -type f -name zeta_bench -perm -u+x | head -1)
+              bin=$(find build/bench -type f -name landau_bench -perm -u+x | head -1)
               [[ -n "$bin" ]] || { echo "::error::C++ bench binary not found under build/bench"; exit 1; }
               TREEWEAVE_BENCH_YAML="$yaml" "$bin"
               ;;
             fortran)
               cmake --preset bindings-fortran && cmake --build build/bindings-fortran -j
-              bin=$(find build/bindings-fortran -type f -name '*zeta_bench*' -perm -u+x | head -1)
+              bin=$(find build/bindings-fortran -type f -name '*landau_bench*' -perm -u+x | head -1)
               [[ -n "$bin" ]] || { echo "::error::Fortran bench binary not found under build/bindings-fortran"; exit 1; }
               TREEWEAVE_BENCH_YAML="$yaml" "$bin"
               ;;
@@ -131,7 +131,7 @@ jobs:
               cmake --preset bindings-python && cmake --build build/bindings-python -j
               PYTHONPATH=build/bindings-python/python-pkg \
                 TREEWEAVE_BENCH_YAML="$yaml" \
-                python bindings/python/benchmarks/zeta_bench.py
+                python bindings/python/benchmarks/landau_bench.py
               ;;
             julia)
               cmake --preset bindings-julia
@@ -152,7 +152,7 @@ jobs:
               # stacked after the project on the load path.
               julia --project="$RUNNER_TEMP/jlbench" -e 'using Pkg; Pkg.add([PackageSpec(name="FastChebInterp", version="1.3.1"), PackageSpec(name="Interpolations", version="0.16.3")])'
               JULIA_LOAD_PATH="@:$RUNNER_TEMP/jlbench:@stdlib" TREEWEAVE_BENCH_YAML="$yaml" \
-                julia --project=bindings/julia/Treeweave bindings/julia/Treeweave/benchmarks/zeta_bench.jl
+                julia --project=bindings/julia/Treeweave bindings/julia/Treeweave/benchmarks/landau_bench.jl
               ;;
             octave)
               cmake --preset bindings-octave && cmake --build build/bindings-octave -j
@@ -165,13 +165,13 @@ jobs:
               [[ -n "$tw_fit_m" ]] || { echo "::error::tw_fit.m not found under build/bindings-octave"; exit 1; }
               mexdir=$(cd "$(dirname "$tw_fit_m")" && pwd)
               TREEWEAVE_BENCH_YAML="$yaml" \
-                octave --no-gui --quiet --eval "addpath('$PWD/bindings/matlab'); addpath('$mexdir'); run('$PWD/bindings/matlab/benchmarks/zeta_bench.m')"
+                octave --no-gui --quiet --eval "addpath('$PWD/bindings/matlab'); addpath('$mexdir'); run('$PWD/bindings/matlab/benchmarks/landau_bench.m')"
               ;;
             js)
               ( cd bindings/js && npm ci )
               cmake --preset bindings-js
               cmake --build build/bindings-js -j --target treeweave_node treeweave_js_ts
-              TREEWEAVE_BENCH_YAML="$yaml" node bindings/js/benchmarks/zeta_bench.mjs
+              TREEWEAVE_BENCH_YAML="$yaml" node bindings/js/benchmarks/landau_bench.mjs
               ;;
           esac
           echo "--- $yaml ---"; cat "$yaml"

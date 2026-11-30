@@ -56,12 +56,12 @@ add_executable(
 target_link_libraries(treeweave_fortran_example PRIVATE treeweave_fortran)
 
 add_executable(
-    treeweave_fortran_zeta_bench
-    "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/zeta_bench.f90"
+    treeweave_fortran_landau_bench
+    "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/landau_bench.f90"
 )
-target_link_libraries(treeweave_fortran_zeta_bench PRIVATE treeweave_fortran)
+target_link_libraries(treeweave_fortran_landau_bench PRIVATE treeweave_fortran)
 
-# treeweave_fortran_zeta_bench asserts nothing; the showcase runs the binary directly.
+# treeweave_fortran_landau_bench asserts nothing; the showcase runs the binary directly.
 add_test(NAME fortran_treeweave COMMAND treeweave_fortran_test)
 add_test(NAME fortran_example COMMAND treeweave_fortran_example)
 message(

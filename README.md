@@ -15,64 +15,54 @@
 [![JavaScript](https://img.shields.io/github/actions/workflow/status/DiamonDinoia/treeweave/js.yml?branch=main&label=JS%2FWASM)](https://github.com/DiamonDinoia/treeweave/actions/workflows/js.yml)
 [![MATLAB](https://img.shields.io/github/actions/workflow/status/DiamonDinoia/treeweave/matlab.yml?branch=main&label=MATLAB)](https://github.com/DiamonDinoia/treeweave/actions/workflows/matlab.yml)
 
+[![Landau density fit: the panels split as the requested digits go up](https://raw.githubusercontent.com/DiamonDinoia/treeweave/main/docs/_static/fitdemo/fitdemo.svg)](https://diamondinoia.github.io/treeweave/guides/fit_demo.html)
+The fit adds panels as the requested digits go up. Click the image for the live demo.
+
 ## What it solves
 
-An expensive function becomes a few nanoseconds per call after a one-line fit, works in C++, C, Python, Julia, MATLAB/Octave, Fortran, or JS.
+Functions in the mathematical sense can be expensive to evaluate. For example, typical targets a user can fit are special functions and implicit equations that science and engineering codes call in inner loops:
+- Bessel and Hankel functions, for waves in cylinders and for scattering.
+- The error function, for diffusion and normal statistics.
+- The Landau distribution, for the energy loss of charged particles in detectors.
+- The Voigt profile, for spectral line shapes.
+- Fermi-Dirac integrals, for carrier densities in semiconductors.
+- The solution of Kepler's equation at a fixed eccentricity, for orbit propagation.
+- The Colebrook friction factor at a fixed relative roughness, for pressure loss in pipe flow.
 
-Example: a 160-term Riemann-zeta sum on `[2, 10]` runs at about 1 Mevals/s in C++. Fit it to `1e-10` relative error, and treeweave evaluates it at 200 to 300 Mevals/s in batch and 900 to 1,700 Mevals/s on sorted input from C, C++ and Python (CI runner). For the same accuracy, a Chebyshev series needs degree 26 to 27, a spline needs 512 to 32,768 knots and a linear lookup table needs 524,288 knots. The [comparison page](https://diamondinoia.github.io/treeweave/comparison.html) has the rules and the full table.
+Treeweave aims to make the evaluation of such functions much faster with an adaptive polynomial fitting over the domain.
+
+For smooth functions, integration is seamless and it only requires 3 lines of code! Though, non smooth functions require extra work to be accelerated with treeweave. As adaptive fit on singularities usually fails.
+
+The benchmarks fit the Landau density, whose naive form is a numerical integral, and compare treeweave against that baseline. CI writes the current numbers into the summary below. The [comparison page](https://diamondinoia.github.io/treeweave/comparison.html) has the rules and the full table.
 
 <!-- bench-summary -->
-Against 16 native interpolators in 5 languages, each grown until it meets the same tolerance, treeweave's throughput is 1.0× to 57× theirs in batch, 1.7× to 100× on sorted batches, and 0.27× to 18× one point at a time. Against baobzi, the library that inspired treeweave, from C: 3.8× in batch, 7.0× on sorted batches, 1.3× one point at a time. The benchmark-showcase CI workflow writes these numbers; see [Benchmarks](#benchmarks).
+Grown baselines are grown to the same tolerance. Direct library calls (Boost, SciPy) are evaluated as they are. Against 18 native baselines in 5 languages, treeweave's throughput is 1.8× to 178× theirs in batch. The ratio is 0.94× to 116× on sorted batches and 0.26× to 40× one point at a time. Against baobzi, the library that inspired treeweave, from C: 6.3× in batch, 7.2× on sorted batches, 2.4× one point at a time. The benchmark-showcase CI workflow writes these numbers; see [Benchmarks](#benchmarks).
 <!-- /bench-summary -->
 
 ## Benchmarks
 
-Each chart fits a Riemann-zeta sum on `[2, 10]` to a relative tolerance of `1e-10` with a naive algorithm, then compares against treeweave. Bars are Mevals/s on a log scale; higher is better.
+Each chart fits the Landau density on `[-2.5, 60]` with treeweave and compares it against a naive baseline. The baseline computes each value by quadrature of the Landau integral. The fit keeps its error below `1e-10` times the peak of the density. Bars are Mevals/s on a log scale; higher is better.
+
+CTest runs the C Landau benchmark at a smoke size; the full benchmark is the `treeweave_c_landau_bench` binary, run directly from the build directory.
 
 ### Single eval
 
-![Riemann-zeta single-eval throughput](https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_single.svg)
+![Landau density single-eval throughput](https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_single.svg)
 
 ### Batch
 
-![Riemann-zeta batch throughput](https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_multi.svg)
+![Landau density batch throughput](https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_multi.svg)
 
 ### Sorted batch
 
-![Riemann-zeta sorted-batch throughput](https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_sorted.svg)
+![Landau density sorted-batch throughput](https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_sorted.svg)
 
 ### Native interpolators
 
-Each language's own interpolator fits the same function: numpy `Chebyshev.interpolate` (Python), FastChebInterp.jl (Julia), Boost.Math `chebyshev_transform` (C++), GSL `gsl_cheb` (C), and `spline`/`ppval` (Octave). The C row also has baobzi, the library that inspired treeweave, at the order (6 to 16) and tolerance that give its fastest batch. Every method grows (degree, knots, or its own tolerance) until it meets `max|p - f| <= 1e-10 * max|f|`, treeweave's default criterion. Only then does the benchmark time it. Both error columns use the same 4096 points for every row, treeweave included. The number in parentheses is treeweave's throughput divided by that method's throughput. Fortran and JS have no baseline.
+Each language's own interpolator fits the same function: numpy `Chebyshev.interpolate` (Python), FastChebInterp.jl (Julia), Boost.Math `chebyshev_transform` (C++), GSL `gsl_cheb` (C), and `spline`/`ppval` (Octave). The C row also has baobzi, the library that inspired treeweave, at the order (6 to 16) and tolerance that give its fastest batch. A grown method raises degree, knots, or its own tolerance until it meets `max|p - f| <= 1e-10 * max|f|`, treeweave's default criterion. Only then does the benchmark time it. The direct library calls (Boost.Math `landau_distribution`, SciPy `stats.landau.pdf`) are evaluated as they are. Each bench checks every row, treeweave included, on one check set of 4096 random points plus 3187 fixed probes. The number in parentheses is treeweave's throughput divided by that method's throughput. Fortran and JS have no baseline.
 
-![Riemann-zeta batch throughput against native interpolators](https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/interp_multi.svg)
 
-<!-- bench-table -->
-| Language | Method | Size | Max err / max\|f\| | Max rel err | Single (Mevals/s) | Batch (Mevals/s) | Sorted batch (Mevals/s) |
-|---|---|---|---|---|---|---|---|
-| C | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 63.1 | 211 | 990 |
-| C | GSL gsl_cheb | degree 26 | 4.7e-11 | 5.0e-11 | 24.8 (2.5×) | 24.7 (8.5×) | 24.7 (40×) |
-| C | GSL cubic spline | 32768 knots | 7.8e-11 | 7.8e-11 | 8.2 (7.7×) | 8.3 (26×) | 81.4 (12×) |
-| C | GSL linear | 524288 knots | 3.1e-11 | 3.1e-11 | 4.1 (15×) | 4.1 (51×) | 50.7 (20×) |
-| C | baobzi | order 10, tol 1e-08 | 4.5e-11 | 6.2e-11 | 49.3 (1.3×) | 54.8 (3.8×) | 141 (7.0×) |
-| C++ | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 235 | 186 | 517 |
-| C++ | Boost.Math chebyshev_transform | degree 27 | 1.1e-11 | 1.3e-11 | 25.4 (9.2×) | 25.9 (7.2×) | 30.0 (17×) |
-| C++ | Boost.Math cubic B-spline | 1024 knots | 8.3e-11 | 8.4e-11 | 59.4 (4.0×) | 59.1 (3.1×) | 58.8 (8.8×) |
-| C++ | Boost.Math quintic B-spline | 512 knots | 3.2e-12 | 3.2e-12 | 13.2 (18×) | 13.5 (14×) | 13.7 (38×) |
-| Python | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 0.8 | 203 | 930 |
-| Python | numpy Chebyshev | degree 26 | 4.7e-11 | 5.0e-11 | 0.1 (6.6×) | 23.4 (8.7×) | 18.8 (49×) |
-| Python | SciPy CubicSpline | 2048 knots | 2.0e-11 | 2.0e-11 | 0.1 (6.1×) | 10.1 (20×) | 87.2 (11×) |
-| Python | SciPy quintic B-spline | 512 knots | 2.0e-11 | 2.0e-11 | 0.2 (4.8×) | 5.2 (39×) | 9.3 (100×) |
-| Python | numpy.interp | 524288 knots | 3.0e-11 | 3.0e-11 | 0.5 (1.4×) | 3.6 (57×) | 78.6 (12×) |
-| Julia | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 42.5 | 148 | 548 |
-| Julia | FastChebInterp.jl | degree 26 | 5.6e-11 | 8.5e-11 | 60.2 (0.71×) | 63.5 (2.3×) | 68.5 (8.0×) |
-| Julia | Interpolations.jl cubic | 16384 knots | 3.8e-12 | 5.1e-12 | 87.3 (0.49×) | 90.6 (1.6×) | 90.3 (6.1×) |
-| Julia | Interpolations.jl linear | 524288 knots | 2.9e-11 | 3.0e-11 | 158 (0.27×) | 144 (1.0×) | 314 (1.7×) |
-| Octave | treeweave | tol 1e-10 | 9.9e-11 | 1.6e-10 | 1e-03 | 99.0 | 177 |
-| Octave | spline | 2048 knots | 3.4e-11 | 3.4e-11 | 2e-03 (0.4×) | 7.1 (14×) | 17.4 (10×) |
-| Octave | pchip | 16384 knots | 6.8e-13 | 6.8e-13 | 2e-03 (0.61×) | 6.2 (16×) | 17.4 (10×) |
-| Octave | interp1 linear | 524288 knots | 3.0e-11 | 3.0e-11 | 1e-04 (7.8×) | 4.1 (24×) | 20.1 (8.8×) |
-<!-- /bench-table -->
+![Landau density batch throughput against native interpolators](https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/interp_multi.svg)
 
 See the [performance guide](https://diamondinoia.github.io/treeweave/guides/performance.html) for throughput and latency details.
 
@@ -80,20 +70,10 @@ See the [performance guide](https://diamondinoia.github.io/treeweave/guides/perf
 
 A singularity inside the domain or on its boundary can stop convergence and make `fit` throw `MaxDepthExceeded` or `MemoryBudgetExceeded`.
 Typical cases are `sqrt` or `log` at an endpoint, and a kink or pole inside the domain.
-Singularities can use up the `max_depth` or `max_memory_mib` limits. But sampled checks cannot always detect a pole, so a loose `tol` may accept a panel that hides one; the fit then returns without error. A kink or an endpoint singularity costs depth and may still fit: at an endpoint `sqrt` the panel error falls like the square root of the panel width. How far `tol` can go depends on the function, the domain, and the evaluation. Fits that are exact, such as `f = 0`, can converge below machine epsilon; a hard function may not reach the double-precision floor before it uses up the limits. A split at a kink removes that source of non-smoothness.
-
-Remedies, in order of preference:
+In those cases, you can:
 - Shrink the domain to stay away from the singularity.
-- Subtract or factor out the singular part and fit the smooth remainder. The Hankel functions are fitted this way.
+- Subtract or factor out the singular part and fit the smooth remainder.
 - Set `allow_max_depth_leaves = true` to accept best-effort leaves, then inspect `non_converged_panels()`.
-
-```cpp
-auto singular = [](double x) { return std::sqrt(x); };
-REQUIRE_THROWS_AS(treeweave::fit(singular, 0.0, 1.0, 1e-13), treeweave::MaxDepthExceeded);
-
-auto zeros = [](double x) { return std::cos(x); };
-REQUIRE_NOTHROW(treeweave::fit(zeros, 1.0, 101.0, 1e-13));
-```
 
 ## Examples and install
 
@@ -353,7 +333,7 @@ Source builds, release channels, and package details are in the [install guide](
 For C++, CPM is enough:
 
 ```cmake
-CPMAddPackage("gh:DiamonDinoia/treeweave@stable")
+CPMAddPackage(NAME treeweave GITHUB_REPOSITORY DiamonDinoia/treeweave GIT_TAG stable)
 add_executable(my_app example.cpp)
 target_link_libraries(my_app PRIVATE treeweave::treeweave)
 ```
