@@ -231,11 +231,13 @@ tar xzf "treeweave-matlab-${VER}-${PLATFORM}.tar.gz"
 ```
 
 ```matlab
-addpath('treeweave-matlab-stable-linux-x64')
+addpath('treeweave-matlab-<version>-<platform>')
 ```
 
 Other platforms use the matching `treeweave-matlab-<version>-<platform>` asset from
 [Releases](https://github.com/DiamonDinoia/treeweave/releases).
+
+The archive unpacks to one folder; `addpath` the folder it extracts.
 
 Install for Octave, from source:
 
