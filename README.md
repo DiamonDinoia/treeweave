@@ -18,6 +18,13 @@
 [![Landau density fit: the panels split as the requested digits go up](https://raw.githubusercontent.com/DiamonDinoia/treeweave/main/docs/_static/fitdemo/fitdemo.svg)](https://diamondinoia.github.io/treeweave/guides/fit_demo.html)
 The fit adds panels as the requested digits go up. Click the image for the live demo.
 
+Treeweave accelerates the evaluation of mathematical functions, i.e equations. 
+
+It does so by means of a panelized adaptive, polynomial fit. Which results in fast evaluations, taking only a handful of nanoseconds. 
+
+It is internally optimized and vectorized and offers a simple API. Some languages require changing at most 3 lines. 
+
+It works in C++, C, Python, Julia, MATLAB/Octave, Fortran, or JS. In most cases, it can be installed by means of the language package manager. 
 ## What it solves
 
 Functions in the mathematical sense can be expensive to evaluate. For example, typical targets a user can fit are special functions and implicit equations that science and engineering codes call in inner loops:
@@ -28,8 +35,6 @@ Functions in the mathematical sense can be expensive to evaluate. For example, t
 - Fermi-Dirac integrals, for carrier densities in semiconductors.
 - The solution of Kepler's equation at a fixed eccentricity, for orbit propagation.
 - The Colebrook friction factor at a fixed relative roughness, for pressure loss in pipe flow.
-
-Treeweave aims to make the evaluation of such functions much faster with an adaptive polynomial fitting over the domain.
 
 For smooth functions, integration is seamless and it only requires 3 lines of code! Though, non smooth functions require extra work to be accelerated with treeweave. As adaptive fit on singularities usually fails.
 
