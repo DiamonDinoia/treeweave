@@ -153,7 +153,7 @@ Or download the MATLAB bundle directly:
 .. code-block:: matlab
 
    % Add the extracted MEX bundle.
-   addpath('treeweave-matlab-stable-linux-x64')
+   addpath('treeweave-matlab-<version>-<platform>')
    % Fit sin(x) on [0, 1] syntax is treeweave(callback, lower_bound, upper_bound, tolerance, name/value options).
    f = treeweave(@(x) sin(x(1)), [0], [1], 1e-10, 'dim', 1, 'out_dim', 1);
    % Evaluate f on (0.5) and print the result.
