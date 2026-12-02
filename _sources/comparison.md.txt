@@ -1,5 +1,8 @@
 # Comparison with native interpolators
 
+These results time the Landau density fit on `[-2.5, 60]` at tolerance `1e-10`.
+Each number comes from one run of that language's bench on one machine.
+
 Most languages already have interpolators: Chebyshev series (numpy
 `Chebyshev`, FastChebInterp.jl, Boost.Math, GSL), splines (SciPy, Boost.Math,
 GSL, Interpolations.jl, `spline` and `pchip` in MATLAB/Octave) and linear lookup
@@ -10,76 +13,85 @@ the library that inspired treeweave.
 
 ## The problem
 
-The target is the Riemann zeta function as a fixed 160-term sum on `[2, 10]`:
+The target is the Landau density, the energy loss distribution of charged
+particles:
 
-$$\zeta(s) \approx \sum_{k=1}^{160} k^{-s}.$$
+$$\phi(x) = \frac{1}{\pi} \int_0^\infty e^{-t \ln t - x t} \sin(\pi t)\,dt.$$
 
-A direct sum costs up to 160 `pow` calls per point, about 1 Mevals/s in C++. A
-code that calls it a million times per step spends its time in this sum. The
-usual fix is to fit an interpolant once and evaluate the interpolant.
+The benchmark computes this integral with a fixed 15001-node trapezoid sum. One
+point costs the full sum, about 0.0032 Mevals/s in C++. A code that calls it a
+million times per step spends its time in this sum. The usual fix is to fit an
+interpolant once and evaluate the interpolant.
 
 ## The rules
 
 - Every method fits the same function on the same interval.
-- Every method grows until it meets
-  `max|p - f| <= 1e-10 * max|f|`, the default criterion of treeweave
-  (`RelativeMax`). Chebyshev methods grow the degree, splines and lookup
-  tables double the number of uniform knots from 16, and Boost
-  `chebyshev_transform` and baobzi tighten their own tolerance.
-- The benchmark times each method only after the method meets the tolerance.
-- All error values come from the same 4096 random points.
+- A grown method raises degree, knots, or its own tolerance until it meets the
+  error test. The test is `max|p - f| <= 1e-10 * max|f|`, the `RelativeMax`
+  criterion of treeweave. Chebyshev methods raise the degree. Splines and lookup
+  tables double the number of uniform knots from 16. Boost `chebyshev_transform`
+  and baobzi tighten their own tolerance.
+- Boost `landau_distribution` and SciPy `stats.landau.pdf` are direct library
+  calls. The benchmark evaluates them as they are.
+- The benchmark times a grown method only after the method meets the tolerance.
+- All error values come from one check set per bench: 4096 random points plus
+  3187 fixed probes.
 - baobzi gets the order (6 to 16) and tolerance that give its fastest batch.
-- Each method uses its native call: a scalar call per point for "single",
-  and one vectorized call for "batch" and "sorted batch".
+- "single" times one scalar call per point. For "batch" and "sorted batch", a
+  method with a batch entry gets one call on the whole array. treeweave has one
+  in every language, and so do the Python, Julia and Octave baselines. The C and
+  C++ baselines loop the scalar call, since GSL and Boost.Math have no batch
+  entry. In C, baobzi is the only baseline with a batch call.
 
 ## Results
 
-One CI run of `benchmark-showcase.yml` on `ubuntu-24.04`, 2026-11-12
-([run 43301633038](https://github.com/DiamonDinoia/treeweave/actions/runs/43301633038)).
-The unit is Mevals/s (higher is better). The number in parentheses is the
-treeweave throughput divided by the throughput of that method. The
+One run of each language's bench on one machine. The unit is Mevals/s (higher
+is better). The number in parentheses is the treeweave throughput divided by
+the throughput of that method. The
 [README](https://github.com/DiamonDinoia/treeweave#benchmarks) has the numbers
 of the latest run.
 
 | Language | Method | Size | Single | Batch | Sorted batch |
 |---|---|---|---|---|---|
-| C | treeweave | tol 1e-10 | 56.5 | 195 | 929 |
-| C | GSL `gsl_cheb` | degree 26 | 24.7 (2.3×) | 24.6 (7.9×) | 24.7 (38×) |
-| C | GSL cubic spline | 32768 knots | 8.5 (6.6×) | 8.5 (23×) | 89.4 (10×) |
-| C | GSL linear | 524288 knots | 4.1 (14×) | 4.1 (48×) | 50.4 (18×) |
-| C | baobzi | order 10, tol 1e-08 | 49.5 (1.1×) | 55.4 (3.5×) | 143 (6.5×) |
-| C++ | treeweave | tol 1e-10 | 270 | 246 | 1,144 |
-| C++ | Boost.Math `chebyshev_transform` | degree 27 | 27.2 (9.9×) | 27.7 (8.9×) | 34.6 (33×) |
-| C++ | Boost.Math cubic B-spline | 1024 knots | 85.2 (3.2×) | 85.2 (2.9×) | 85.2 (13×) |
-| C++ | Boost.Math quintic B-spline | 512 knots | 14.2 (19×) | 14.3 (17×) | 14.3 (80×) |
-| Python | treeweave | tol 1e-10 | 1.2 | 295 | 1,654 |
-| Python | numpy `Chebyshev` | degree 26 | 0.2 (6.8×) | 30.9 (9.5×) | 24.1 (69×) |
-| Python | SciPy `CubicSpline` | 2048 knots | 0.2 (5.8×) | 14.6 (20×) | 172 (9.6×) |
-| Python | SciPy `make_interp_spline(k=5)` | 512 knots | 0.3 (4.4×) | 8.0 (37×) | 14.6 (114×) |
-| Python | `numpy.interp` | 524288 knots | 0.8 (1.4×) | 5.3 (56×) | 118 (14×) |
-| Julia | treeweave | tol 1e-10 | 42.2 | 313 | 883 |
-| Julia | FastChebInterp.jl | degree 26 | 57.4 (0.74×) | 64.2 (4.9×) | 65.1 (14×) |
-| Julia | Interpolations.jl cubic | 32768 knots | 101 (0.42×) | 102 (3.1×) | 101 (8.7×) |
-| Julia | Interpolations.jl linear | 524288 knots | 85.8 (0.49×) | 314 (1×) | 396 (2.2×) |
-| Octave | treeweave | tol 1e-10 | 1e-03 | 110 | 214 |
-| Octave | `spline` + `ppval` | 2048 knots | 4e-03 (0.39×) | 8.0 (14×) | 20.6 (10×) |
-| Octave | `pchip` + `ppval` | 8192 knots | 3e-03 (0.5×) | 7.6 (14×) | 20.6 (10×) |
-| Octave | `interp1` linear | 524288 knots | 2e-04 (8.8×) | 4.7 (24×) | 23.9 (9.0×) |
+| C | treeweave | tol 1e-10 | 53.6 | 153 | 582 |
+| C | GSL gsl_cheb | degree 89 | 5.0 (11×) | 5.0 (31×) | 5.0 (116×) |
+| C | GSL cubic spline | 2097152 knots | 1.6 (33×) | 1.4 (107×) | 17.9 (33×) |
+| C | GSL linear | 2097152 knots | 1.3 (40×) | 0.9 (178×) | 15.4 (38×) |
+| C | baobzi | order 8, tol 1e-09 | 22.1 (2.4×) | 24.2 (6.3×) | 81.3 (7.2×) |
+| C++ | treeweave | tol 1e-10 | 69.2 | 31.4 | 239 |
+| C++ | Boost.Math chebyshev_transform | degree 89 | 2.1 (33×) | 2.0 (16×) | 2.2 (109×) |
+| C++ | Boost.Math cubic B-spline | 8192 knots | 25.3 (2.7×) | 13.9 (2.3×) | 17.0 (14×) |
+| C++ | Boost.Math quintic B-spline | 4096 knots | 4.9 (14×) | 5.0 (6.3×) | 4.3 (56×) |
+| C++ | Boost.Math landau_distribution | L 0, S pi/2 | 14.4 (4.8×) | 14.7 (2.1×) | 23.8 (10×) |
+| Python | treeweave | tol 1e-10 | 9e-02 | 20.1 | 29.7 |
+| Python | numpy Chebyshev | degree 89 | 9e-03 (10×) | 0.9 (22×) | 0.9 (32×) |
+| Python | SciPy CubicSpline | 16384 knots | 5e-02 (1.9×) | 2.3 (8.7×) | 31.7 (0.94×) |
+| Python | SciPy quintic B-spline | 4096 knots | 4e-02 (2.1×) | 0.2 (88×) | 1.7 (17×) |
+| Python | numpy.interp | 2097152 knots | 0.3 (0.26×) | 0.6 (35×) | 10.8 (2.8×) |
+| Python | SciPy stats.landau.pdf | loc 0.4515827052894548, scale 1.5707963267948968 | 1e-02 (6.9×) | 11.2 (1.8×) | 16.0 (1.9×) |
+| Julia | treeweave | tol 1e-10 | 26.7 | 171 | 396 |
+| Julia | FastChebInterp.jl | degree 89 | 7.5 (3.5×) | 7.6 (22×) | 8.2 (48×) |
+| Julia | Interpolations.jl cubic | 2097152 knots | 18.2 (1.5×) | 45.3 (3.8×) | 69.0 (5.7×) |
+| Julia | Interpolations.jl linear | 2097152 knots | 43.8 (0.61×) | 86.4 (2.0×) | 224 (1.8×) |
+| Octave | treeweave | tol 1e-10 | 5e-04 | 42.0 | 82.2 |
+| Octave | spline | 16384 knots | 6e-04 (0.73×) | 2.9 (15×) | 8.1 (10×) |
+| Octave | pchip | 2097152 knots | 4e-05 (12×) | 2.8 (15×) | 11.4 (7.2×) |
+| Octave | interp1 linear | 2097152 knots | 3e-05 (13×) | 2.6 (16×) | 14.1 (5.8×) |
 
 ![Batch throughput against native interpolators](https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/interp_multi.svg)
 
 ## Why treeweave is faster
 
-A global Chebyshev series needs degree 26 or 27 to reach `1e-10` on this interval.
-Each evaluation is a Clenshaw recurrence of 26 dependent steps. treeweave
+A global Chebyshev series needs degree 89 to reach `1e-10` on this interval.
+Each evaluation is a Clenshaw recurrence of 89 dependent steps. treeweave
 splits the interval into leaves and fits a polynomial with 6 coefficients on
 each leaf. Each evaluation is a leaf lookup and 6 fused multiply-adds: 5 in
 Horner form and 1 for the domain map.
 
-Splines and lookup tables reach `1e-10` only with 512 to 524,288 knots. Each
+Splines and lookup tables reach `1e-10` only with 4,096 to 2,097,152 knots. Each
 evaluation first finds the interval of the point. GSL, `numpy.interp` and
 `interp1` do a binary search over the knots. For an unsorted point in a
-524,288-knot table, this search reads an array of 4 MiB, which is larger than
+2,097,152-knot table, this search reads an array of 16 MiB, which is larger than
 the L2 cache. Interpolations.jl calculates the interval from the uniform
 spacing, without a search.
 
@@ -89,21 +101,21 @@ also skips the internal sort, so consecutive points stay in the same leaf. The
 
 ## Where treeweave is not faster
 
-- Single-point calls from Julia and Octave. Each call crosses a C binding,
-  and this crossing costs more than the polynomial evaluation. The Julia
-  interpolators are native Julia code, so the Julia compiler inlines them
-  (0.42× to 0.74× in this run). Octave `spline` and `pchip` also evaluate one
-  point faster than treeweave (0.39× and 0.5×). Use the batch call from these
-  languages.
-- Lookup tables in Julia. Interpolations.jl linear on 524,288 knots has the
-  same batch throughput as treeweave (314 and 313 Mevals/s), because it does
-  not search for the interval. On sorted batches treeweave is 2.2× faster.
-- Error. The baselines stop below the tolerance (3.2e-12 to 8.3e-11 relative
-  to `max|f|`, 4.5e-11 for baobzi), and treeweave stops at 9.8e-11 to 9.95e-11.
-  All of them meet `1e-10`.
-- One run per method after one warm-up, on a shared CI runner. Read the
+- Single-point calls from Julia. Each call crosses a C binding, and this
+  crossing costs more than the polynomial evaluation. The Interpolations.jl
+  interpolators are native Julia code, so the Julia compiler inlines them.
+  They evaluate one point 1.6× faster (43.8 against 26.7 Mevals/s).
+- Single-point calls from Python and Octave, where the per-point loop runs in
+  the interpreter. `numpy.interp` evaluates one point 3.9× faster (0.35 against
+  0.089 Mevals/s), and Octave `spline` 1.4× faster (6.2e-04 against 4.5e-04
+  Mevals/s). In Octave one treeweave point also costs more than the direct
+  quadrature, at 0.17× its rate.
+- Error. The baselines stop below the tolerance (9.4e-14 to 8.0e-11 relative
+  to `max|f|`, 2.1e-11 for baobzi). treeweave stops at 9.6e-11 to 9.8e-11
+  across the languages. All of them meet `1e-10`.
+- One run per method after one warm-up, on one machine. Read the
   ratios to the nearest factor of two. The number of knots can change between
-  runs, because the 4096 check points are random.
+  runs, because 4096 of the check points are random.
 
 ## Reproduce
 
@@ -114,14 +126,14 @@ baselines. This option needs Boost, FFTW, GSL and baobzi.
 cmake -S . -B build/bench -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DTREEWEAVE_BUILD_TESTS=OFF -DTREEWEAVE_BUILD_BENCHMARKS=ON \
   -DTREEWEAVE_BENCH_BASELINES=ON -DCMAKE_PREFIX_PATH=/path/to/baobzi-install
-cmake --build build/bench --target zeta_bench treeweave_c_zeta_bench
-build/bench/zeta_bench
-build/bench/treeweave_c_zeta_bench
+cmake --build build/bench --target landau_bench treeweave_c_landau_bench
+build/bench/landau_bench
+build/bench/treeweave_c_landau_bench
 ```
 
 The Python, Julia and Octave benchmarks are in
-`bindings/python/benchmarks/zeta_bench.py`,
-`bindings/julia/Treeweave/benchmarks/zeta_bench.jl` and
-`bindings/matlab/benchmarks/zeta_bench.m`. The Python benchmark needs SciPy.
+`bindings/python/benchmarks/landau_bench.py`,
+`bindings/julia/Treeweave/benchmarks/landau_bench.jl` and
+`bindings/matlab/benchmarks/landau_bench.m`. The Python benchmark needs SciPy.
 The Julia benchmark needs FastChebInterp.jl and Interpolations.jl. The workflow
 `.github/workflows/benchmark-showcase.yml` runs all of them.

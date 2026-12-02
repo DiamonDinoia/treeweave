@@ -36,12 +36,13 @@ The leaf-table fast path
 ``PolyTree::find_leaf_id`` has a SIMD-quantize + table-lookup fast path: one
 ``vcvttpd2qq`` (or scalar ``vcvttsd2si``) per point plus one ``uint32_t`` load
 from a ``2^(input_dim * D)``-entry table, in place of recursive tree descent.
-treeweave builds the table when the leaf index needs at most 16 bits
-(``input_dim * D <= 16``) *and* the tree refined uniformly to depth ``D``.
+Use ``D`` for the maximum depth of the tree. treeweave builds the table when
+``D > 0`` and ``input_dim * D <= 16``. The condition does not check for
+uniform depth.
 
-For smooth functions, tolerance-based refinement stops early and the tree never
-reaches uniform depth, so the fast path stays off. To turn it on, tighten
-``tol`` until refinement is uniform, or set ``min_uniform_depth`` explicitly.
+When ``input_dim * D`` is more than 16, or ``D`` is 0,
+treeweave builds no table. The evaluation path then descends the tree
+for each point. Run ``Function::print_stats()`` before forcing more refinement.
 ``Function::print_stats()`` reports ``Leaf table: live (N entries, K KiB)`` or
 ``Leaf table: descent-only``. Table memory grows as ``2^(input_dim * D) * 4 B``,
 capped at ~256 KiB; past that treeweave skips the table.
@@ -71,7 +72,7 @@ internally, which is what makes that contract safe.
 Cross-language throughput and latency
 --------------------------------------
 
-Riemann-zeta sum benchmarked from all 7 bindings against native recomputation.
+Landau density benchmarked from all 7 bindings against native recomputation.
 Bars: Mevals/s (log scale); labels: within-language speedup.
 Cross-language Mevals/s is not comparable, because the CI runners differ.
 Compare each language's treeweave bar to its own native bar.
@@ -81,30 +82,30 @@ Throughput, Mevals/s, higher is better
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. image:: https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_multi.svg
-   :alt: Riemann-zeta batch throughput
+   :alt: Landau density batch throughput
    :width: 100%
 
 .. image:: https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_sorted.svg
-   :alt: Riemann-zeta sorted-batch throughput
+   :alt: Landau density sorted-batch throughput
    :width: 100%
 
 .. image:: https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_single.svg
-   :alt: Riemann-zeta single-eval throughput
+   :alt: Landau density single-eval throughput
    :width: 100%
 
 Latency, ns/eval, lower is better
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. image:: https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_multi.svg
-   :alt: Riemann-zeta batch latency
+   :alt: Landau density batch latency
    :width: 100%
 
 .. image:: https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_sorted.svg
-   :alt: Riemann-zeta sorted-batch latency
+   :alt: Landau density sorted-batch latency
    :width: 100%
 
 .. image:: https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_single.svg
-   :alt: Riemann-zeta single-eval latency
+   :alt: Landau density single-eval latency
    :width: 100%
 
 Batch vs sorted batch

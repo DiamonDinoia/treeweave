@@ -22,6 +22,7 @@
       <script src="_static/collapsible-lists/js/apply-collapsible-lists.js?v=660e4f45"></script>
       <script>window.MathJax = {"options": {"processHtmlClass": "tex2jax_process|mathjax_process|math|output_area"}}</script>
       <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+      <script src="_static/fitdemo/fitdemo.js?v=ba28825e"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
     <link rel="search" title="Search" href="search.html" />
@@ -187,6 +188,7 @@
 </li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="guides/fit_demo.html">Landau density fit demo</a></li>
 <li class="toctree-l1"><a class="reference internal" href="guides/dispatch.html">Runtime ISA dispatch</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="guides/dispatch.html#how-the-build-chooses-the-family">How the build chooses the family</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guides/dispatch.html#why-no-sve-on-arm">Why no SVE on ARM</a></li>
@@ -330,6 +332,8 @@
              
   <section class="tex2jax_ignore mathjax_ignore" id="comparison-with-native-interpolators">
 <h1>Comparison with native interpolators<a class="headerlink" href="#comparison-with-native-interpolators" title="Link to this heading"></a></h1>
+<p>These results time the Landau density fit on <code class="docutils literal notranslate"><span class="pre">[-2.5,</span> <span class="pre">60]</span></code> at tolerance <code class="docutils literal notranslate"><span class="pre">1e-10</span></code>.
+Each number comes from one run of that language’s bench on one machine.</p>
 <p>Most languages already have interpolators: Chebyshev series (numpy
 <code class="docutils literal notranslate"><span class="pre">Chebyshev</span></code>, FastChebInterp.jl, Boost.Math, GSL), splines (SciPy, Boost.Math,
 GSL, Interpolations.jl, <code class="docutils literal notranslate"><span class="pre">spline</span></code> and <code class="docutils literal notranslate"><span class="pre">pchip</span></code> in MATLAB/Octave) and linear lookup
@@ -339,35 +343,42 @@ compares treeweave with <a class="reference external" href="https://github.com/f
 the library that inspired treeweave.</p>
 <section id="the-problem">
 <h2>The problem<a class="headerlink" href="#the-problem" title="Link to this heading"></a></h2>
-<p>The target is the Riemann zeta function as a fixed 160-term sum on <code class="docutils literal notranslate"><span class="pre">[2,</span> <span class="pre">10]</span></code>:</p>
+<p>The target is the Landau density, the energy loss distribution of charged
+particles:</p>
 <div class="math notranslate nohighlight">
-\[\zeta(s) \approx \sum_{k=1}^{160} k^{-s}.\]</div>
-<p>A direct sum costs up to 160 <code class="docutils literal notranslate"><span class="pre">pow</span></code> calls per point, about 1 Mevals/s in C++. A
-code that calls it a million times per step spends its time in this sum. The
-usual fix is to fit an interpolant once and evaluate the interpolant.</p>
+\[\phi(x) = \frac{1}{\pi} \int_0^\infty e^{-t \ln t - x t} \sin(\pi t)\,dt.\]</div>
+<p>The benchmark computes this integral with a fixed 15001-node trapezoid sum. One
+point costs the full sum, about 0.0032 Mevals/s in C++. A code that calls it a
+million times per step spends its time in this sum. The usual fix is to fit an
+interpolant once and evaluate the interpolant.</p>
 </section>
 <section id="the-rules">
 <h2>The rules<a class="headerlink" href="#the-rules" title="Link to this heading"></a></h2>
 <ul class="simple">
 <li><p>Every method fits the same function on the same interval.</p></li>
-<li><p>Every method grows until it meets
-<code class="docutils literal notranslate"><span class="pre">max|p</span> <span class="pre">-</span> <span class="pre">f|</span> <span class="pre">&lt;=</span> <span class="pre">1e-10</span> <span class="pre">*</span> <span class="pre">max|f|</span></code>, the default criterion of treeweave
-(<code class="docutils literal notranslate"><span class="pre">RelativeMax</span></code>). Chebyshev methods grow the degree, splines and lookup
-tables double the number of uniform knots from 16, and Boost
-<code class="docutils literal notranslate"><span class="pre">chebyshev_transform</span></code> and baobzi tighten their own tolerance.</p></li>
-<li><p>The benchmark times each method only after the method meets the tolerance.</p></li>
-<li><p>All error values come from the same 4096 random points.</p></li>
+<li><p>A grown method raises degree, knots, or its own tolerance until it meets the
+error test. The test is <code class="docutils literal notranslate"><span class="pre">max|p</span> <span class="pre">-</span> <span class="pre">f|</span> <span class="pre">&lt;=</span> <span class="pre">1e-10</span> <span class="pre">*</span> <span class="pre">max|f|</span></code>, the <code class="docutils literal notranslate"><span class="pre">RelativeMax</span></code>
+criterion of treeweave. Chebyshev methods raise the degree. Splines and lookup
+tables double the number of uniform knots from 16. Boost <code class="docutils literal notranslate"><span class="pre">chebyshev_transform</span></code>
+and baobzi tighten their own tolerance.</p></li>
+<li><p>Boost <code class="docutils literal notranslate"><span class="pre">landau_distribution</span></code> and SciPy <code class="docutils literal notranslate"><span class="pre">stats.landau.pdf</span></code> are direct library
+calls. The benchmark evaluates them as they are.</p></li>
+<li><p>The benchmark times a grown method only after the method meets the tolerance.</p></li>
+<li><p>All error values come from one check set per bench: 4096 random points plus
+3187 fixed probes.</p></li>
 <li><p>baobzi gets the order (6 to 16) and tolerance that give its fastest batch.</p></li>
-<li><p>Each method uses its native call: a scalar call per point for “single”,
-and one vectorized call for “batch” and “sorted batch”.</p></li>
+<li><p>“single” times one scalar call per point. For “batch” and “sorted batch”, a
+method with a batch entry gets one call on the whole array. treeweave has one
+in every language, and so do the Python, Julia and Octave baselines. The C and
+C++ baselines loop the scalar call, since GSL and Boost.Math have no batch
+entry. In C, baobzi is the only baseline with a batch call.</p></li>
 </ul>
 </section>
 <section id="results">
 <h2>Results<a class="headerlink" href="#results" title="Link to this heading"></a></h2>
-<p>One CI run of <code class="docutils literal notranslate"><span class="pre">benchmark-showcase.yml</span></code> on <code class="docutils literal notranslate"><span class="pre">ubuntu-24.04</span></code>, 2026-11-12
-(<a class="reference external" href="https://github.com/DiamonDinoia/treeweave/actions/runs/43301633038">run 43301633038</a>).
-The unit is Mevals/s (higher is better). The number in parentheses is the
-treeweave throughput divided by the throughput of that method. The
+<p>One run of each language’s bench on one machine. The unit is Mevals/s (higher
+is better). The number in parentheses is the treeweave throughput divided by
+the throughput of that method. The
 <a class="reference external" href="https://github.com/DiamonDinoia/treeweave#benchmarks">README</a> has the numbers
 of the latest run.</p>
 <table class="docutils align-default">
@@ -384,156 +395,170 @@ of the latest run.</p>
 <tr class="row-even"><td><p>C</p></td>
 <td><p>treeweave</p></td>
 <td><p>tol 1e-10</p></td>
-<td><p>56.5</p></td>
-<td><p>195</p></td>
-<td><p>929</p></td>
+<td><p>53.6</p></td>
+<td><p>153</p></td>
+<td><p>582</p></td>
 </tr>
 <tr class="row-odd"><td><p>C</p></td>
-<td><p>GSL <code class="docutils literal notranslate"><span class="pre">gsl_cheb</span></code></p></td>
-<td><p>degree 26</p></td>
-<td><p>24.7 (2.3×)</p></td>
-<td><p>24.6 (7.9×)</p></td>
-<td><p>24.7 (38×)</p></td>
+<td><p>GSL gsl_cheb</p></td>
+<td><p>degree 89</p></td>
+<td><p>5.0 (11×)</p></td>
+<td><p>5.0 (31×)</p></td>
+<td><p>5.0 (116×)</p></td>
 </tr>
 <tr class="row-even"><td><p>C</p></td>
 <td><p>GSL cubic spline</p></td>
-<td><p>32768 knots</p></td>
-<td><p>8.5 (6.6×)</p></td>
-<td><p>8.5 (23×)</p></td>
-<td><p>89.4 (10×)</p></td>
+<td><p>2097152 knots</p></td>
+<td><p>1.6 (33×)</p></td>
+<td><p>1.4 (107×)</p></td>
+<td><p>17.9 (33×)</p></td>
 </tr>
 <tr class="row-odd"><td><p>C</p></td>
 <td><p>GSL linear</p></td>
-<td><p>524288 knots</p></td>
-<td><p>4.1 (14×)</p></td>
-<td><p>4.1 (48×)</p></td>
-<td><p>50.4 (18×)</p></td>
+<td><p>2097152 knots</p></td>
+<td><p>1.3 (40×)</p></td>
+<td><p>0.9 (178×)</p></td>
+<td><p>15.4 (38×)</p></td>
 </tr>
 <tr class="row-even"><td><p>C</p></td>
 <td><p>baobzi</p></td>
-<td><p>order 10, tol 1e-08</p></td>
-<td><p>49.5 (1.1×)</p></td>
-<td><p>55.4 (3.5×)</p></td>
-<td><p>143 (6.5×)</p></td>
+<td><p>order 8, tol 1e-09</p></td>
+<td><p>22.1 (2.4×)</p></td>
+<td><p>24.2 (6.3×)</p></td>
+<td><p>81.3 (7.2×)</p></td>
 </tr>
 <tr class="row-odd"><td><p>C++</p></td>
 <td><p>treeweave</p></td>
 <td><p>tol 1e-10</p></td>
-<td><p>270</p></td>
-<td><p>246</p></td>
-<td><p>1,144</p></td>
+<td><p>69.2</p></td>
+<td><p>31.4</p></td>
+<td><p>239</p></td>
 </tr>
 <tr class="row-even"><td><p>C++</p></td>
-<td><p>Boost.Math <code class="docutils literal notranslate"><span class="pre">chebyshev_transform</span></code></p></td>
-<td><p>degree 27</p></td>
-<td><p>27.2 (9.9×)</p></td>
-<td><p>27.7 (8.9×)</p></td>
-<td><p>34.6 (33×)</p></td>
+<td><p>Boost.Math chebyshev_transform</p></td>
+<td><p>degree 89</p></td>
+<td><p>2.1 (33×)</p></td>
+<td><p>2.0 (16×)</p></td>
+<td><p>2.2 (109×)</p></td>
 </tr>
 <tr class="row-odd"><td><p>C++</p></td>
 <td><p>Boost.Math cubic B-spline</p></td>
-<td><p>1024 knots</p></td>
-<td><p>85.2 (3.2×)</p></td>
-<td><p>85.2 (2.9×)</p></td>
-<td><p>85.2 (13×)</p></td>
+<td><p>8192 knots</p></td>
+<td><p>25.3 (2.7×)</p></td>
+<td><p>13.9 (2.3×)</p></td>
+<td><p>17.0 (14×)</p></td>
 </tr>
 <tr class="row-even"><td><p>C++</p></td>
 <td><p>Boost.Math quintic B-spline</p></td>
-<td><p>512 knots</p></td>
-<td><p>14.2 (19×)</p></td>
-<td><p>14.3 (17×)</p></td>
-<td><p>14.3 (80×)</p></td>
+<td><p>4096 knots</p></td>
+<td><p>4.9 (14×)</p></td>
+<td><p>5.0 (6.3×)</p></td>
+<td><p>4.3 (56×)</p></td>
 </tr>
-<tr class="row-odd"><td><p>Python</p></td>
+<tr class="row-odd"><td><p>C++</p></td>
+<td><p>Boost.Math landau_distribution</p></td>
+<td><p>L 0, S pi/2</p></td>
+<td><p>14.4 (4.8×)</p></td>
+<td><p>14.7 (2.1×)</p></td>
+<td><p>23.8 (10×)</p></td>
+</tr>
+<tr class="row-even"><td><p>Python</p></td>
 <td><p>treeweave</p></td>
 <td><p>tol 1e-10</p></td>
-<td><p>1.2</p></td>
-<td><p>295</p></td>
-<td><p>1,654</p></td>
-</tr>
-<tr class="row-even"><td><p>Python</p></td>
-<td><p>numpy <code class="docutils literal notranslate"><span class="pre">Chebyshev</span></code></p></td>
-<td><p>degree 26</p></td>
-<td><p>0.2 (6.8×)</p></td>
-<td><p>30.9 (9.5×)</p></td>
-<td><p>24.1 (69×)</p></td>
+<td><p>9e-02</p></td>
+<td><p>20.1</p></td>
+<td><p>29.7</p></td>
 </tr>
 <tr class="row-odd"><td><p>Python</p></td>
-<td><p>SciPy <code class="docutils literal notranslate"><span class="pre">CubicSpline</span></code></p></td>
-<td><p>2048 knots</p></td>
-<td><p>0.2 (5.8×)</p></td>
-<td><p>14.6 (20×)</p></td>
-<td><p>172 (9.6×)</p></td>
+<td><p>numpy Chebyshev</p></td>
+<td><p>degree 89</p></td>
+<td><p>9e-03 (10×)</p></td>
+<td><p>0.9 (22×)</p></td>
+<td><p>0.9 (32×)</p></td>
 </tr>
 <tr class="row-even"><td><p>Python</p></td>
-<td><p>SciPy <code class="docutils literal notranslate"><span class="pre">make_interp_spline(k=5)</span></code></p></td>
-<td><p>512 knots</p></td>
-<td><p>0.3 (4.4×)</p></td>
-<td><p>8.0 (37×)</p></td>
-<td><p>14.6 (114×)</p></td>
+<td><p>SciPy CubicSpline</p></td>
+<td><p>16384 knots</p></td>
+<td><p>5e-02 (1.9×)</p></td>
+<td><p>2.3 (8.7×)</p></td>
+<td><p>31.7 (0.94×)</p></td>
 </tr>
 <tr class="row-odd"><td><p>Python</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">numpy.interp</span></code></p></td>
-<td><p>524288 knots</p></td>
-<td><p>0.8 (1.4×)</p></td>
-<td><p>5.3 (56×)</p></td>
-<td><p>118 (14×)</p></td>
+<td><p>SciPy quintic B-spline</p></td>
+<td><p>4096 knots</p></td>
+<td><p>4e-02 (2.1×)</p></td>
+<td><p>0.2 (88×)</p></td>
+<td><p>1.7 (17×)</p></td>
+</tr>
+<tr class="row-even"><td><p>Python</p></td>
+<td><p>numpy.interp</p></td>
+<td><p>2097152 knots</p></td>
+<td><p>0.3 (0.26×)</p></td>
+<td><p>0.6 (35×)</p></td>
+<td><p>10.8 (2.8×)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Python</p></td>
+<td><p>SciPy stats.landau.pdf</p></td>
+<td><p>loc 0.4515827052894548, scale 1.5707963267948968</p></td>
+<td><p>1e-02 (6.9×)</p></td>
+<td><p>11.2 (1.8×)</p></td>
+<td><p>16.0 (1.9×)</p></td>
 </tr>
 <tr class="row-even"><td><p>Julia</p></td>
 <td><p>treeweave</p></td>
 <td><p>tol 1e-10</p></td>
-<td><p>42.2</p></td>
-<td><p>313</p></td>
-<td><p>883</p></td>
+<td><p>26.7</p></td>
+<td><p>171</p></td>
+<td><p>396</p></td>
 </tr>
 <tr class="row-odd"><td><p>Julia</p></td>
 <td><p>FastChebInterp.jl</p></td>
-<td><p>degree 26</p></td>
-<td><p>57.4 (0.74×)</p></td>
-<td><p>64.2 (4.9×)</p></td>
-<td><p>65.1 (14×)</p></td>
+<td><p>degree 89</p></td>
+<td><p>7.5 (3.5×)</p></td>
+<td><p>7.6 (22×)</p></td>
+<td><p>8.2 (48×)</p></td>
 </tr>
 <tr class="row-even"><td><p>Julia</p></td>
 <td><p>Interpolations.jl cubic</p></td>
-<td><p>32768 knots</p></td>
-<td><p>101 (0.42×)</p></td>
-<td><p>102 (3.1×)</p></td>
-<td><p>101 (8.7×)</p></td>
+<td><p>2097152 knots</p></td>
+<td><p>18.2 (1.5×)</p></td>
+<td><p>45.3 (3.8×)</p></td>
+<td><p>69.0 (5.7×)</p></td>
 </tr>
 <tr class="row-odd"><td><p>Julia</p></td>
 <td><p>Interpolations.jl linear</p></td>
-<td><p>524288 knots</p></td>
-<td><p>85.8 (0.49×)</p></td>
-<td><p>314 (1×)</p></td>
-<td><p>396 (2.2×)</p></td>
+<td><p>2097152 knots</p></td>
+<td><p>43.8 (0.61×)</p></td>
+<td><p>86.4 (2.0×)</p></td>
+<td><p>224 (1.8×)</p></td>
 </tr>
 <tr class="row-even"><td><p>Octave</p></td>
 <td><p>treeweave</p></td>
 <td><p>tol 1e-10</p></td>
-<td><p>1e-03</p></td>
-<td><p>110</p></td>
-<td><p>214</p></td>
+<td><p>5e-04</p></td>
+<td><p>42.0</p></td>
+<td><p>82.2</p></td>
 </tr>
 <tr class="row-odd"><td><p>Octave</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">spline</span></code> + <code class="docutils literal notranslate"><span class="pre">ppval</span></code></p></td>
-<td><p>2048 knots</p></td>
-<td><p>4e-03 (0.39×)</p></td>
-<td><p>8.0 (14×)</p></td>
-<td><p>20.6 (10×)</p></td>
+<td><p>spline</p></td>
+<td><p>16384 knots</p></td>
+<td><p>6e-04 (0.73×)</p></td>
+<td><p>2.9 (15×)</p></td>
+<td><p>8.1 (10×)</p></td>
 </tr>
 <tr class="row-even"><td><p>Octave</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">pchip</span></code> + <code class="docutils literal notranslate"><span class="pre">ppval</span></code></p></td>
-<td><p>8192 knots</p></td>
-<td><p>3e-03 (0.5×)</p></td>
-<td><p>7.6 (14×)</p></td>
-<td><p>20.6 (10×)</p></td>
+<td><p>pchip</p></td>
+<td><p>2097152 knots</p></td>
+<td><p>4e-05 (12×)</p></td>
+<td><p>2.8 (15×)</p></td>
+<td><p>11.4 (7.2×)</p></td>
 </tr>
 <tr class="row-odd"><td><p>Octave</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">interp1</span></code> linear</p></td>
-<td><p>524288 knots</p></td>
-<td><p>2e-04 (8.8×)</p></td>
-<td><p>4.7 (24×)</p></td>
-<td><p>23.9 (9.0×)</p></td>
+<td><p>interp1 linear</p></td>
+<td><p>2097152 knots</p></td>
+<td><p>3e-05 (13×)</p></td>
+<td><p>2.6 (16×)</p></td>
+<td><p>14.1 (5.8×)</p></td>
 </tr>
 </tbody>
 </table>
@@ -541,15 +566,15 @@ of the latest run.</p>
 </section>
 <section id="why-treeweave-is-faster">
 <h2>Why treeweave is faster<a class="headerlink" href="#why-treeweave-is-faster" title="Link to this heading"></a></h2>
-<p>A global Chebyshev series needs degree 26 or 27 to reach <code class="docutils literal notranslate"><span class="pre">1e-10</span></code> on this interval.
-Each evaluation is a Clenshaw recurrence of 26 dependent steps. treeweave
+<p>A global Chebyshev series needs degree 89 to reach <code class="docutils literal notranslate"><span class="pre">1e-10</span></code> on this interval.
+Each evaluation is a Clenshaw recurrence of 89 dependent steps. treeweave
 splits the interval into leaves and fits a polynomial with 6 coefficients on
 each leaf. Each evaluation is a leaf lookup and 6 fused multiply-adds: 5 in
 Horner form and 1 for the domain map.</p>
-<p>Splines and lookup tables reach <code class="docutils literal notranslate"><span class="pre">1e-10</span></code> only with 512 to 524,288 knots. Each
+<p>Splines and lookup tables reach <code class="docutils literal notranslate"><span class="pre">1e-10</span></code> only with 4,096 to 2,097,152 knots. Each
 evaluation first finds the interval of the point. GSL, <code class="docutils literal notranslate"><span class="pre">numpy.interp</span></code> and
 <code class="docutils literal notranslate"><span class="pre">interp1</span></code> do a binary search over the knots. For an unsorted point in a
-524,288-knot table, this search reads an array of 4 MiB, which is larger than
+2,097,152-knot table, this search reads an array of 16 MiB, which is larger than
 the L2 cache. Interpolations.jl calculates the interval from the uniform
 spacing, without a search.</p>
 <p>The batch call evaluates many points at once with SIMD. The sorted batch call
@@ -559,21 +584,21 @@ also skips the internal sort, so consecutive points stay in the same leaf. The
 <section id="where-treeweave-is-not-faster">
 <h2>Where treeweave is not faster<a class="headerlink" href="#where-treeweave-is-not-faster" title="Link to this heading"></a></h2>
 <ul class="simple">
-<li><p>Single-point calls from Julia and Octave. Each call crosses a C binding,
-and this crossing costs more than the polynomial evaluation. The Julia
-interpolators are native Julia code, so the Julia compiler inlines them
-(0.42× to 0.74× in this run). Octave <code class="docutils literal notranslate"><span class="pre">spline</span></code> and <code class="docutils literal notranslate"><span class="pre">pchip</span></code> also evaluate one
-point faster than treeweave (0.39× and 0.5×). Use the batch call from these
-languages.</p></li>
-<li><p>Lookup tables in Julia. Interpolations.jl linear on 524,288 knots has the
-same batch throughput as treeweave (314 and 313 Mevals/s), because it does
-not search for the interval. On sorted batches treeweave is 2.2× faster.</p></li>
-<li><p>Error. The baselines stop below the tolerance (3.2e-12 to 8.3e-11 relative
-to <code class="docutils literal notranslate"><span class="pre">max|f|</span></code>, 4.5e-11 for baobzi), and treeweave stops at 9.8e-11 to 9.95e-11.
-All of them meet <code class="docutils literal notranslate"><span class="pre">1e-10</span></code>.</p></li>
-<li><p>One run per method after one warm-up, on a shared CI runner. Read the
+<li><p>Single-point calls from Julia. Each call crosses a C binding, and this
+crossing costs more than the polynomial evaluation. The Interpolations.jl
+interpolators are native Julia code, so the Julia compiler inlines them.
+They evaluate one point 1.6× faster (43.8 against 26.7 Mevals/s).</p></li>
+<li><p>Single-point calls from Python and Octave, where the per-point loop runs in
+the interpreter. <code class="docutils literal notranslate"><span class="pre">numpy.interp</span></code> evaluates one point 3.9× faster (0.35 against
+0.089 Mevals/s), and Octave <code class="docutils literal notranslate"><span class="pre">spline</span></code> 1.4× faster (6.2e-04 against 4.5e-04
+Mevals/s). In Octave one treeweave point also costs more than the direct
+quadrature, at 0.17× its rate.</p></li>
+<li><p>Error. The baselines stop below the tolerance (9.4e-14 to 8.0e-11 relative
+to <code class="docutils literal notranslate"><span class="pre">max|f|</span></code>, 2.1e-11 for baobzi). treeweave stops at 9.6e-11 to 9.8e-11
+across the languages. All of them meet <code class="docutils literal notranslate"><span class="pre">1e-10</span></code>.</p></li>
+<li><p>One run per method after one warm-up, on one machine. Read the
 ratios to the nearest factor of two. The number of knots can change between
-runs, because the 4096 check points are random.</p></li>
+runs, because 4096 of the check points are random.</p></li>
 </ul>
 </section>
 <section id="reproduce">
@@ -583,15 +608,15 @@ baselines. This option needs Boost, FFTW, GSL and baobzi.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>cmake<span class="w"> </span>-S<span class="w"> </span>.<span class="w"> </span>-B<span class="w"> </span>build/bench<span class="w"> </span>-G<span class="w"> </span>Ninja<span class="w"> </span>-DCMAKE_BUILD_TYPE<span class="o">=</span>Release<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-DTREEWEAVE_BUILD_TESTS<span class="o">=</span>OFF<span class="w"> </span>-DTREEWEAVE_BUILD_BENCHMARKS<span class="o">=</span>ON<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-DTREEWEAVE_BENCH_BASELINES<span class="o">=</span>ON<span class="w"> </span>-DCMAKE_PREFIX_PATH<span class="o">=</span>/path/to/baobzi-install
-cmake<span class="w"> </span>--build<span class="w"> </span>build/bench<span class="w"> </span>--target<span class="w"> </span>zeta_bench<span class="w"> </span>treeweave_c_zeta_bench
-build/bench/zeta_bench
-build/bench/treeweave_c_zeta_bench
+cmake<span class="w"> </span>--build<span class="w"> </span>build/bench<span class="w"> </span>--target<span class="w"> </span>landau_bench<span class="w"> </span>treeweave_c_landau_bench
+build/bench/landau_bench
+build/bench/treeweave_c_landau_bench
 </pre></div>
 </div>
 <p>The Python, Julia and Octave benchmarks are in
-<code class="docutils literal notranslate"><span class="pre">bindings/python/benchmarks/zeta_bench.py</span></code>,
-<code class="docutils literal notranslate"><span class="pre">bindings/julia/Treeweave/benchmarks/zeta_bench.jl</span></code> and
-<code class="docutils literal notranslate"><span class="pre">bindings/matlab/benchmarks/zeta_bench.m</span></code>. The Python benchmark needs SciPy.
+<code class="docutils literal notranslate"><span class="pre">bindings/python/benchmarks/landau_bench.py</span></code>,
+<code class="docutils literal notranslate"><span class="pre">bindings/julia/Treeweave/benchmarks/landau_bench.jl</span></code> and
+<code class="docutils literal notranslate"><span class="pre">bindings/matlab/benchmarks/landau_bench.m</span></code>. The Python benchmark needs SciPy.
 The Julia benchmark needs FastChebInterp.jl and Interpolations.jl. The workflow
 <code class="docutils literal notranslate"><span class="pre">.github/workflows/benchmark-showcase.yml</span></code> runs all of them.</p>
 </section>

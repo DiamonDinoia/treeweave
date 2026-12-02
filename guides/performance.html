@@ -20,10 +20,11 @@
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
       <script src="../_static/collapsible-lists/js/CollapsibleLists.compressed.js?v=73120307"></script>
       <script src="../_static/collapsible-lists/js/apply-collapsible-lists.js?v=660e4f45"></script>
+      <script src="../_static/fitdemo/fitdemo.js?v=ba28825e"></script>
     <script src="../_static/js/theme.js"></script>
     <link rel="index" title="Index" href="../genindex.html" />
     <link rel="search" title="Search" href="../search.html" />
-    <link rel="next" title="Runtime ISA dispatch" href="dispatch.html" />
+    <link rel="next" title="Landau density fit demo" href="fit_demo.html" />
     <link rel="prev" title="CMake" href="cmake.html" /> 
 </head>
 
@@ -185,6 +186,7 @@
 </li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="fit_demo.html">Landau density fit demo</a></li>
 <li class="toctree-l1"><a class="reference internal" href="dispatch.html">Runtime ISA dispatch</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="dispatch.html#how-the-build-chooses-the-family">How the build chooses the family</a></li>
 <li class="toctree-l2"><a class="reference internal" href="dispatch.html#why-no-sve-on-arm">Why no SVE on ARM</a></li>
@@ -357,11 +359,12 @@ out-of-domain points.</p>
 <p><code class="docutils literal notranslate"><span class="pre">PolyTree::find_leaf_id</span></code> has a SIMD-quantize + table-lookup fast path: one
 <code class="docutils literal notranslate"><span class="pre">vcvttpd2qq</span></code> (or scalar <code class="docutils literal notranslate"><span class="pre">vcvttsd2si</span></code>) per point plus one <code class="docutils literal notranslate"><span class="pre">uint32_t</span></code> load
 from a <code class="docutils literal notranslate"><span class="pre">2^(input_dim</span> <span class="pre">*</span> <span class="pre">D)</span></code>-entry table, in place of recursive tree descent.
-treeweave builds the table when the leaf index needs at most 16 bits
-(<code class="docutils literal notranslate"><span class="pre">input_dim</span> <span class="pre">*</span> <span class="pre">D</span> <span class="pre">&lt;=</span> <span class="pre">16</span></code>) <em>and</em> the tree refined uniformly to depth <code class="docutils literal notranslate"><span class="pre">D</span></code>.</p>
-<p>For smooth functions, tolerance-based refinement stops early and the tree never
-reaches uniform depth, so the fast path stays off. To turn it on, tighten
-<code class="docutils literal notranslate"><span class="pre">tol</span></code> until refinement is uniform, or set <code class="docutils literal notranslate"><span class="pre">min_uniform_depth</span></code> explicitly.
+Use <code class="docutils literal notranslate"><span class="pre">D</span></code> for the maximum depth of the tree. treeweave builds the table when
+<code class="docutils literal notranslate"><span class="pre">D</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> and <code class="docutils literal notranslate"><span class="pre">input_dim</span> <span class="pre">*</span> <span class="pre">D</span> <span class="pre">&lt;=</span> <span class="pre">16</span></code>. The condition does not check for
+uniform depth.</p>
+<p>When <code class="docutils literal notranslate"><span class="pre">input_dim</span> <span class="pre">*</span> <span class="pre">D</span></code> is more than 16, or <code class="docutils literal notranslate"><span class="pre">D</span></code> is 0,
+treeweave builds no table. The evaluation path then descends the tree
+for each point. Run <code class="docutils literal notranslate"><span class="pre">Function::print_stats()</span></code> before forcing more refinement.
 <code class="docutils literal notranslate"><span class="pre">Function::print_stats()</span></code> reports <code class="docutils literal notranslate"><span class="pre">Leaf</span> <span class="pre">table:</span> <span class="pre">live</span> <span class="pre">(N</span> <span class="pre">entries,</span> <span class="pre">K</span> <span class="pre">KiB)</span></code> or
 <code class="docutils literal notranslate"><span class="pre">Leaf</span> <span class="pre">table:</span> <span class="pre">descent-only</span></code>. Table memory grows as <code class="docutils literal notranslate"><span class="pre">2^(input_dim</span> <span class="pre">*</span> <span class="pre">D)</span> <span class="pre">*</span> <span class="pre">4</span> <span class="pre">B</span></code>,
 capped at ~256 KiB; past that treeweave skips the table.</p>
@@ -390,27 +393,27 @@ internally, which is what makes that contract safe.</p>
 </section>
 <section id="cross-language-throughput-and-latency">
 <h2>Cross-language throughput and latency<a class="headerlink" href="#cross-language-throughput-and-latency" title="Link to this heading"></a></h2>
-<p>Riemann-zeta sum benchmarked from all 7 bindings against native recomputation.
+<p>Landau density benchmarked from all 7 bindings against native recomputation.
 Bars: Mevals/s (log scale); labels: within-language speedup.
 Cross-language Mevals/s is not comparable, because the CI runners differ.
 Compare each language’s treeweave bar to its own native bar.
 The <code class="docutils literal notranslate"><span class="pre">benchmark-showcase</span></code> CI matrix regenerates these charts.</p>
 <section id="throughput-mevals-s-higher-is-better">
 <h3>Throughput, Mevals/s, higher is better<a class="headerlink" href="#throughput-mevals-s-higher-is-better" title="Link to this heading"></a></h3>
-<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_multi.svg"><img alt="Riemann-zeta batch throughput" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_multi.svg" style="width: 100%;" />
+<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_multi.svg"><img alt="Landau density batch throughput" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_multi.svg" style="width: 100%;" />
 </a>
-<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_sorted.svg"><img alt="Riemann-zeta sorted-batch throughput" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_sorted.svg" style="width: 100%;" />
+<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_sorted.svg"><img alt="Landau density sorted-batch throughput" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_sorted.svg" style="width: 100%;" />
 </a>
-<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_single.svg"><img alt="Riemann-zeta single-eval throughput" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_single.svg" style="width: 100%;" />
+<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_single.svg"><img alt="Landau density single-eval throughput" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/throughput_single.svg" style="width: 100%;" />
 </a>
 </section>
 <section id="latency-ns-eval-lower-is-better">
 <h3>Latency, ns/eval, lower is better<a class="headerlink" href="#latency-ns-eval-lower-is-better" title="Link to this heading"></a></h3>
-<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_multi.svg"><img alt="Riemann-zeta batch latency" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_multi.svg" style="width: 100%;" />
+<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_multi.svg"><img alt="Landau density batch latency" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_multi.svg" style="width: 100%;" />
 </a>
-<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_sorted.svg"><img alt="Riemann-zeta sorted-batch latency" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_sorted.svg" style="width: 100%;" />
+<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_sorted.svg"><img alt="Landau density sorted-batch latency" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_sorted.svg" style="width: 100%;" />
 </a>
-<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_single.svg"><img alt="Riemann-zeta single-eval latency" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_single.svg" style="width: 100%;" />
+<a class="reference internal image-reference" href="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_single.svg"><img alt="Landau density single-eval latency" src="https://raw.githubusercontent.com/DiamonDinoia/treeweave/benchmark-results/latency_single.svg" style="width: 100%;" />
 </a>
 </section>
 <section id="batch-vs-sorted-batch">
@@ -428,7 +431,7 @@ The <code class="docutils literal notranslate"><span class="pre">benchmark-showc
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
         <a href="cmake.html" class="btn btn-neutral float-left" title="CMake" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
-        <a href="dispatch.html" class="btn btn-neutral float-right" title="Runtime ISA dispatch" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+        <a href="fit_demo.html" class="btn btn-neutral float-right" title="Landau density fit demo" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
     </div>
 
   <hr/>

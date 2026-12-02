@@ -35,7 +35,7 @@ and ``addpath`` the extracted directory (which holds ``treeweave.m``, the genera
 
 .. code-block:: matlab
 
-   addpath('treeweave-matlab-stable-linux-x64')
+   addpath('treeweave-matlab-<version>-<platform>')
 
 Install (Octave)
 ----------------
