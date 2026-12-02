@@ -159,9 +159,12 @@ jobs:
 
       # octave-dev gives mkoctfile so the binding's CMakeLists selects a backend
       # (else it skips and the regen target is never defined); bison/flex/m4 build
-      # the mwrap generator's parser/lexer.
+      # the mwrap generator's parser/lexer. --no-install-recommends: octave's
+      # Recommends (JRE, gnuplot-qt, octave-doc, fonts, ~100 MB) are used by no
+      # step of this job, and the download pushed the job past its 20m limit
+      # (runs 46766031622, 46772437785, cancelled inside the apt install).
       - name: Install Octave + mwrap deps
-        run: sudo apt-get update && sudo apt-get install -y octave-dev bison flex m4
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends octave-dev bison flex m4
 
       # OFF flips the binding to fetch+build mwrap; treeweave_mw_regen runs it and
       # writes the fresh output back into bindings/matlab/generated/.
