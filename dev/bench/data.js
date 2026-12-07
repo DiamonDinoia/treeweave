@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796064256765,
+  "lastUpdate": 1796669313883,
   "repoUrl": "https://github.com/DiamonDinoia/treeweave",
   "entries": {
     "canopy batch eval": [
@@ -4428,6 +4428,94 @@ window.BENCHMARK_DATA = {
             "value": 0.000467555125,
             "unit": "s/batch",
             "extra": "MdAPE=0.00514399274231876; batch=65536 pts/call"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Marco Barbone",
+            "username": "DiamonDinoia",
+            "email": "mbarbone@flatironinstitute.org"
+          },
+          "committer": {
+            "name": "Marco Barbone",
+            "username": "DiamonDinoia",
+            "email": "mbarbone@flatironinstitute.org"
+          },
+          "id": "46dc4f530c0d7f13881a38da6d806edc73f29b4e",
+          "message": "Build(deps): Bump aminya/setup-cpp from 1.10.1 to 1.11.0 in the github-actions group\n\nBumps the github-actions group with 1 update: [aminya/setup-cpp](https://github.com/aminya/setup-cpp).\n\nUpdates `aminya/setup-cpp` from 1.10.1 to 1.11.0\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a href=\"https://github.com/aminya/setup-cpp/releases\">aminya/setup-cpp's releases</a>.</em></p>\n<blockquote>\n<h2>v1.11.0</h2>\n<h2>What's Changed</h2>\n<ul>\n<li>feat: default to LLVM 23 / Mingw 16 by <a href=\"https://github.com/aminya\"><code>@​aminya</code></a> in <a href=\"https://redirect.github.com/aminya/setup-cpp/pull/503\">aminya/setup-cpp#503</a></li>\n<li>feat: allow apt to upgrade packages if available by <a href=\"https://github.com/aminya\"><code>@​aminya</code></a> in <a href=\"https://redirect.github.com/aminya/setup-cpp/pull/490\">aminya/setup-cpp#490</a></li>\n<li>test: only test install the min and max versions for LLVM by <a href=\"https://github.com/aminya\"><code>@​aminya</code></a> in <a href=\"https://redirect.github.com/aminya/setup-cpp/pull/491\">aminya/setup-cpp#491</a></li>\n</ul>\n<p><strong>Full Changelog</strong>: <a href=\"https://github.com/aminya/setup-cpp/compare/v1.10.1...v1.11.0\">https://github.com/aminya/setup-cpp/compare/v1.10.1...v1.11.0</a></p>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/3006fc52cbd7f8c3cfe211a20e77b9c096d0a010\"><code>3006fc5</code></a> chore(release): v1.11.0 [skip test]</li>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/48ebef598a9f3404bc9bf6025ceed0702077e287\"><code>48ebef5</code></a> Merge pull request <a href=\"https://redirect.github.com/aminya/setup-cpp/issues/503\">#503</a> from aminya/llvm-default</li>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/da06da49028c4f7f6619f2fe0211d63e6e61624f\"><code>da06da4</code></a> fix: update actions http client patch</li>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/13074cc7d2709557d3a6e6de884259dcac8c8d0d\"><code>13074cc</code></a> fix: re-generate bun lock</li>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/50b4ceeeb3ad0fcca2142e99004f5ac0869189df\"><code>50b4cee</code></a> ci: retire macos 14 in CI</li>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/92b9ef78d848748b7021131b188016f066f74658\"><code>92b9ef7</code></a> feat: default to LLVM 23 / Mingw 16</li>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/ada3fd4cf0b173988ffdd584e1482023800541f3\"><code>ada3fd4</code></a> Merge pull request <a href=\"https://redirect.github.com/aminya/setup-cpp/issues/498\">#498</a> from aminya/renovate/dependencies</li>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/3c419a2d1dd4b63aebdc7c27524edada44bd7020\"><code>3c419a2</code></a> fix(deps): update dependencies</li>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/1c5a79f84e02c050e4c8fb6206e743c42c284e51\"><code>1c5a79f</code></a> chore(deps): update dependency turbo to v2.11.4 (<a href=\"https://redirect.github.com/aminya/setup-cpp/issues/496\">#496</a>)</li>\n<li><a href=\"https://github.com/aminya/setup-cpp/commit/c866b35968eec58ad3e617a06222a1060237e4c1\"><code>c866b35</code></a> Merge pull request <a href=\"https://redirect.github.com/aminya/setup-cpp/issues/497\">#497</a> from aminya/renovate/node-22.x</li>\n<li>Additional commits viewable in <a href=\"https://github.com/aminya/setup-cpp/compare/v1.10.1...v1.11.0\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=aminya/setup-cpp&package-manager=github_actions&previous-version=1.10.1&new-version=1.11.0)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore <dependency name> major version` will close this group update PR and stop Dependabot creating any more for the specific dependency's major version (unless you unignore this specific dependency's major version or upgrade to it yourself)\n- `@dependabot ignore <dependency name> minor version` will close this group update PR and stop Dependabot creating any more for the specific dependency's minor version (unless you unignore this specific dependency's minor version or upgrade to it yourself)\n- `@dependabot ignore <dependency name>` will close this group update PR and stop Dependabot creating any more for the specific dependency (unless you unignore this specific dependency or upgrade to it yourself)\n- `@dependabot unignore <dependency name>` will remove all of the ignore conditions of the specified dependency\n- `@dependabot unignore <dependency name> <ignore condition>` will remove the ignore condition of the specified dependency and ignore conditions\n\n</details>",
+          "timestamp": "2026-12-02T19:24:55Z",
+          "url": "https://github.com/DiamonDinoia/treeweave/commit/46dc4f530c0d7f13881a38da6d806edc73f29b4e"
+        },
+        "date": 1796669311287,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "eval/1d/runge/f64",
+            "value": 0.0006711886,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00161287017044664; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/1d/runge-deep/f64",
+            "value": 0.0011738425,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00472104945078507; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/1d/runge-deep/f32",
+            "value": 0.00060753175,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.0049577807457174; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/2d/bump/f64",
+            "value": 0.001006558875,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00413233343113395; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/3d/smooth/f64",
+            "value": 0.00235849833333333,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00117771613275583; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/2d/bump-deep/f64",
+            "value": 0.004410863875,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.013390446191307; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/3d/smooth-deep/f64",
+            "value": 0.010047632625,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00600569663254062; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/2d->3d/vector/f64",
+            "value": 0.001382328375,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.0022591696348459; batch=65536 pts/call"
+          },
+          {
+            "name": "eval-scalar/1d/runge/f64",
+            "value": 0.0002748383,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00598381792326978; batch=65536 pts/call"
+          },
+          {
+            "name": "eval-scalar/1d/runge-deep/f64",
+            "value": 0.000548939333333333,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.0275065684704684; batch=65536 pts/call"
+          },
+          {
+            "name": "eval-scalar/1d/runge-deep/f32",
+            "value": 0.000469862222222222,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00453798889119607; batch=65536 pts/call"
           }
         ]
       }
