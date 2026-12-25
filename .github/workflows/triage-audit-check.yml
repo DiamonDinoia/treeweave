@@ -1,0 +1,28 @@
+name: Audit check
+on:
+  push:
+    branches: [triage/release-install-check]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15, macos-15-intel, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Run the wheels.yml audit lines on the published wheel
+        shell: bash
+        run: |
+          command -v unzip || echo "no unzip on this runner"
+          pip download treeweave==0.0.7 --no-deps --only-binary :all: -d wheelhouse
+          sed -n '/mkdir -p \/tmp\/whl-audit/,/check_isa_leak.sh/p' .github/workflows/wheels.yml > audit.sh
+          test "$(wc -l < audit.sh)" -eq 10
+          bash -eo pipefail audit.sh
+          find /tmp/whl-audit -type f | head
