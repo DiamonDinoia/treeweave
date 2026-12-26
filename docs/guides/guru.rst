@@ -42,8 +42,8 @@ The helpers
 Classification stays the public ``Function`` machinery — ``leaf_id`` /
 ``leaf_ids``, ``num_leaves()``, ``out_of_domain_id()``,
 ``has_fast_quantize()``: the SIMD batch form runs when the fit has a live leaf
-table, the per-point descent otherwise; the ids are identical either way. A
-point is out-of-domain (OOD) when the fit cannot evaluate it — below
+table, a per-point lookup with a short descent otherwise; the ids are identical
+either way. A point is out-of-domain (OOD) when the fit cannot evaluate it — below
 ``lower``, above ``upper``, or NaN/±Inf; classification maps it to the
 sentinel id ``out_of_domain_id()`` (== ``num_leaves()``).
 
@@ -114,8 +114,8 @@ Rules worth pinning
   undefined behaviour in NDEBUG. Wire new callers up under a Debug or
   sanitizer build first.
 * **ISA expectations.** SIMD classification needs the fit's leaf table
-  (``has_fast_quantize()``); otherwise the work degenerates to per-point tree
-  descent with identical ids. The numeric kernels are ISA-generic; ports below
+  (``has_fast_quantize()``); otherwise each point takes a scalar lookup and a
+  short tree descent, with identical ids. The numeric kernels are ISA-generic; ports below
   AVX2 run every piece on the public scalar machinery.
 
 The default kernel-policy parameter (``k``) spells

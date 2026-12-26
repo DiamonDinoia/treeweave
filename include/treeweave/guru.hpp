@@ -240,7 +240,7 @@ class LaneQuantizer {
 
     explicit LaneQuantizer(const detail::QuantizeView<T, 1> &v)
         : table_(v.table), lo_(v.lower[0]), hi_(v.upper[0]), inv_(v.inv_span_bins[0]),
-          last_(static_cast<T>((std::size_t{1} << v.bits) - 1)) {}
+          last_(static_cast<T>((std::size_t{1} << v.bits[0]) - 1)) {}
 
     /// `lower <= x <= upper` per lane; NaN and ±Inf fail (positive logic).
     [[nodiscard]] auto in_domain(batch_type x) const noexcept -> mask_type { return (x >= lo_) & (x <= hi_); }

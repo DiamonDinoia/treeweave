@@ -17,7 +17,6 @@
 #include <locale>
 #include <memory>
 #include <numeric>
-#include <queue>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -104,7 +103,7 @@ auto for_each_sorted_run_1d(const F &f, const typename F::value_type *xs, std::s
     const auto          hi     = upper[0];
     const auto          ood_id = f.out_of_domain_id();
     const auto         &subs   = f.get_subtrees();
-    const bool          fast   = subs.size() == 1 && subs.front().has_leaf_table();
+    const bool          fast   = subs.size() == 1;
 
     std::size_t i = 0;
     while (i < n && xs[i] < lo) // OOD prefix: contiguous under ascending order.
@@ -212,9 +211,9 @@ class Function {
 
     static constexpr std::size_t input_dim  = detail::value_dim_v<input_type>;
     static constexpr std::size_t output_dim = detail::value_dim_v<output_type>;
-    static constexpr std::size_t n_child    = std::size_t{1} << input_dim;
 
     using node_t      = detail::Node<Func, Degree, Policy>;
+    using tree_t      = detail::PolyTree<Degree, Func, Policy>;
     using box_t       = detail::Box<value_type, input_dim>;
     using dim_array_t = detail::Value<value_type, input_dim>;
 
@@ -261,10 +260,7 @@ class Function {
     /// Leaf-table index for `x`, or `num_leaves()` sentinel when OOD/NaN/±Inf.
     /// Scalar twin of one `leaf_ids` SIMD lane; parity oracle for quantize tests.
     [[nodiscard]] TREEWEAVE_ALWAYS_INLINE auto leaf_id(const input_type &x) const -> std::uint32_t {
-        const auto                                 ood_id = out_of_domain_id();
-        const bool                                 table  = subtrees_.size() == 1 && subtrees_.front().has_leaf_table();
-        const detail::Value<value_type, input_dim> xi(x);
-        return leaf_id_of(xi, ood_id, table);
+        return leaf_id_of(detail::Value<value_type, input_dim>(x), out_of_domain_id(), subtrees_.size() == 1);
     }
 
     /// Write per-point leaf ids into `out[0..n)`. Same vectorized quantize as
@@ -280,7 +276,7 @@ class Function {
         }
         for (std::size_t i = 0; i < n; ++i) {
             const detail::Value<value_type, input_dim> xi(xp + (input_dim * i));
-            out[i] = leaf_id_of(xi, ood_id, table);
+            out[i] = leaf_id_of(xi, ood_id, subtrees_.size() == 1);
         }
     }
 
@@ -301,10 +297,10 @@ class Function {
 
         std::cout << "Treeweave function mapping " << input_dim << " to " << output_dim << "\n";
         std::cout << "Tree represented by " << n_nodes << " nodes, of which " << n_leaves << " are leaves\n";
-        std::cout << "Nodes are distributed across " << n_subtrees << " subtrees at an initial depth of "
-                  << stats_.base_depth << " with a maximum subtree depth of " << max_tree_depth << "\n";
-        std::cout << "Total function evaluations required for fit: "
-                  << n_nodes * detail::powi<static_cast<int>(input_dim)>(Degree) + stats_.n_evals_root << "\n";
+        std::cout << "Nodes are distributed across " << n_subtrees << " subtrees with a maximum subtree depth of "
+                  << max_tree_depth << "\n";
+        std::cout << "Function evaluations at the fit nodes: at most "
+                  << (n_nodes + 1) * detail::powi<static_cast<int>(input_dim)>(Degree) << "\n";
         std::cout << "Total time to create tree: " << stats_.t_elapsed << " milliseconds\n";
         std::cout << "Approximate memory usage of tree: " << static_cast<double>(mem) / (1024.0 * 1024.0) << " MiB\n";
 
@@ -361,8 +357,8 @@ class Function {
         // subtree leaf-table budget *if* the table is built; we warn
         // when this crosses 1 MiB so a stray `min_uniform_depth = 20`
         // doesn't silently allocate gigabytes. (PolyTree caps the table
-        // at 64 K entries / 256 KiB anyway — past that the table is
-        // skipped, but the tree itself still has 2^(K*D) leaves.)
+        // at 64 K entries / 256 KiB anyway — past that the table
+        // covers the top levels, but the tree itself still has 2^(K*D) leaves.)
         if (input.min_uniform_depth > 0) {
             const std::size_t bits =
                 static_cast<std::size_t>(input_dim) * static_cast<std::size_t>(input.min_uniform_depth);
@@ -379,82 +375,22 @@ class Function {
             }
         }
 
-        dim_array_t       lvec{half_width_in};
-        std::queue<box_t> q;
+        const dim_array_t lvec{half_width_in};
 
         const auto hlmin = *std::min_element(lvec.begin(), lvec.end());
         for (std::size_t i = 0; i < input_dim; ++i)
             n_subtrees_[i] = static_cast<std::size_t>(lvec[i] / hlmin);
 
-        q.push(box_t(center, lvec));
-
-        dim_array_t half_width = lvec * value_type{0.5};
-
-        // Breadth-first search through the tree, testing each level; we exit
-        // as soon as a level is not entirely parent nodes, so we can jump
-        // straight to the subtree roots on evaluation.
-        std::vector<poly_eval_type> dummy;
-        while (!q.empty()) {
-            const std::size_t n_next = q.size();
-
-            auto add_node_children_to_queue = [](std::queue<box_t> &theq, const dim_array_t &parent_center,
-                                                 const dim_array_t &child_hw) -> void {
-                for (std::size_t child = 0; child < n_child; ++child) {
-                    detail::Value<value_type, input_dim> offset_center;
-
-                    // Extract sign of each offset component from the bits of child.
-                    for (std::size_t j = 0; j < input_dim; ++j) {
-                        const std::array<value_type, 2> signed_hw{-child_hw[j], child_hw[j]};
-                        offset_center[j] = parent_center[j] + signed_hw[(child >> j) & std::size_t{1}];
-                    }
-
-                    theq.push(box_t(offset_center, child_hw));
-                }
-            };
-
-            std::vector<node_t> nodes;
-            for (std::size_t i = 0; i < n_next; ++i) {
-                box_t const current_box = q.front();
-                q.pop();
-
-                auto &node = nodes.emplace_back();
-                dummy.clear();
-                node.fit(input, func, current_box.center, current_box.half_length, dummy);
-                if (node.poly_eval_id() != 0u)
-                    node.set_poly_eval_id(0);
-
-                if (!node.is_leaf())
-                    add_node_children_to_queue(q, current_box.center, half_width);
-            }
-            stats_.n_evals_root +=
-                static_cast<std::uint64_t>(nodes.size() * detail::powi<static_cast<int>(input_dim)>(Degree));
-
-            half_width                      = half_width * value_type{0.5};
-            const std::size_t expected_full = std::size_t{1} << (input_dim * (stats_.base_depth + 1));
-            if (expected_full == q.size()) {
-                n_subtrees_ = n_subtrees_ * std::size_t{2};
-                ++stats_.base_depth;
-                if (stats_.base_depth > static_cast<std::size_t>(input.max_depth)) {
-                    const auto                    &offender = q.front();
-                    const auto                     a_arr    = (offender.center - offender.half_length).as_array();
-                    const auto                     b_arr    = (offender.center + offender.half_length).as_array();
-                    std::vector<NonConvergedPanel> panels_1{
-                        NonConvergedPanel{.a     = std::vector<double>(a_arr.begin(), a_arr.end()),
-                                          .b     = std::vector<double>(b_arr.begin(), b_arr.end()),
-                                          .depth = stats_.base_depth}};
-                    throw MaxDepthExceeded(std::move(panels_1));
-                }
-            } else {
-                break;
-            }
+        // One fit of the whole domain seeds the max|f| of `RelativeMax`.
+        {
+            std::vector<poly_eval_type> root;
+            node_t{}.fit(input, func, box_.center, box_.half_length, root);
         }
 
         const dim_array_t bin_size = set_bins(box_);
 
         subtrees_.reserve(n_subtrees_.prod());
 
-        auto input_local = input;
-        input_local.max_depth -= static_cast<int>(stats_.base_depth);
         const std::size_t total_bins = n_subtrees_.prod();
         for (std::size_t i_bin = 0; i_bin < total_bins; ++i_bin) {
             const std::array<std::size_t, input_dim> bins = get_bins(i_bin);
@@ -464,7 +400,7 @@ class Function {
                 parent_center[i] = (static_cast<value_type>(bins[i]) + value_type{0.5}) * bin_size[i] + lower_left_[i];
 
             box_t const subtree_root = {parent_center, bin_size * value_type{0.5}};
-            subtrees_.emplace_back(input_local, subtree_root, polyfits_, func);
+            subtrees_.emplace_back(input, subtree_root, polyfits_, func);
         }
 
 #ifndef NDEBUG
@@ -943,13 +879,12 @@ class Function {
 
     /// Per-point leaf-id lookup with out-of-domain handling, shared by the
     /// AoS and SoA unsorted tile partitions (via `partition_into_leaves`).
-    /// `table` is the hoisted `subtrees_.size() == 1 && front().has_leaf_table()`
-    /// invariant, passed in so the per-point loop never re-derives it.
+    /// `single` is the hoisted `subtrees_.size() == 1` invariant, passed in so the per-point loop never re-derives it.
     /// ALWAYS_INLINE so every call site folds back to the open-coded lookup
     /// (codegen verified).
     [[nodiscard]] TREEWEAVE_ALWAYS_INLINE auto leaf_id_of(const detail::Value<value_type, input_dim> &xi,
-                                                          std::uint32_t ood_id, bool table) const -> std::uint32_t {
-        if (table)
+                                                          std::uint32_t ood_id, bool single) const -> std::uint32_t {
+        if (single)
             return subtrees_.front().find_leaf_id_with_ood(xi, ood_id);
         bool in_domain = true;
         poet::static_for<input_dim>([&](auto D) -> void {
@@ -1017,7 +952,7 @@ class Function {
         // Pass 1 — histogram. Store each point's id, so pass 2 skips the second lookup.
         for (std::size_t i = 0; i < n_trg; ++i) {
             const detail::Value<value_type, input_dim> xi(xp + (input_dim * i));
-            const std::uint32_t                        id = leaf_id_of(xi, ood_id, table);
+            const std::uint32_t                        id = leaf_id_of(xi, ood_id, subtrees_.size() == 1);
             leaf_id_buf[i]                                = id;
             ++counts[id];
         }
@@ -1309,45 +1244,10 @@ class Function {
             }
         };
 
-        // Single-subtree fast path (the common case — any fit whose tree stays
-        // within one subtree's leaf-table cap). Skip the redundant
-        // `get_linear_bin`, which only ever returns bin 0 here, and fold the OOD
-        // gate into the leaf-table quantize — exactly the `subtrees_.size() == 1`
-        // fast path the batch/sorted paths already take. `find_leaf_id_with_ood`
-        // (== `quantize_one`) applies the same positive-logic per-axis domain
-        // gate as the general path below, so OOD-low / finite OOD-high / NaN /
-        // ±Inf all map to `ood_id` -> NaN, point-for-point identical.
-        if (subtrees_.size() == 1 && subtrees_.front().has_leaf_table()) {
-            const auto          ood_id = out_of_domain_id();
-            const std::uint32_t id     = subtrees_.front().find_leaf_id_with_ood(x, ood_id);
-            if (id == ood_id) [[unlikely]]
-                return nan_out();
-            return eval_leaf(k, id, x);
-        }
-
-        // General path: per-axis OOD guard, then outer bin -> subtree -> leaf.
-        // Positive-logic guard: NaN fails both comparisons, so the negation flags
-        // it OOD. A `xd < lo || xd > hi` test is *false* for NaN (all NaN compares
-        // are false), letting NaN reach `get_linear_bin(NaN)` -> `cvttsd2si(NaN)`
-        // = INT64_MIN -> a huge index -> out-of-bounds `subtrees_` read. The high
-        // bound is inclusive (`<= upper_right_`) so the closed upper endpoint
-        // `x == upper_right_` passes the guard and `get_linear_bin`'s clamp routes
-        // it to the last subtree; OOD-low and finite `x > upper` stay NaN.
-        bool ood = false;
-        poet::static_for<input_dim>([&](auto D) -> void {
-            constexpr std::size_t d  = D;
-            const value_type      xd = [&]() -> value_type {
-                if constexpr (poly_eval::detail::hasTupleSize_v<input_type>)
-                    return x[d];
-                else
-                    return x;
-            }();
-            if (!(xd >= lower_left_[d] && xd <= upper_right_[d]))
-                ood = true;
-        });
-        if (ood) [[unlikely]]
+        const std::uint32_t id = leaf_id(x);
+        if (id == out_of_domain_id()) [[unlikely]]
             return nan_out();
-        return eval_leaf(k, subtrees_[get_linear_bin(x)].find_leaf_id(x), x);
+        return eval_leaf(k, id, x);
     }
 
     /// Panels where adaptive paneling failed at `max_depth`. Always empty
@@ -1363,9 +1263,7 @@ class Function {
 
     /// Read-only access to the subtree array. Useful for tests and
     /// downstream introspection (leaf counts, table state, max depth).
-    [[nodiscard]] auto get_subtrees() const noexcept -> const std::vector<detail::PolyTree<Degree, Func, Policy>> & {
-        return subtrees_;
-    }
+    [[nodiscard]] auto get_subtrees() const noexcept -> const std::vector<tree_t> & { return subtrees_; }
 
     /// Fixed-N 1D scalar eval. Regimes: N<=16 static_for (best ILP);
     /// 16<N<1024 plain loop; N>=1024 SIMD batch path. kBatchPathFloor=1024
@@ -1412,11 +1310,10 @@ class Function {
     // that coeff_step allows; every other value is written at max_digits10.
     // Layout:
     //   header (fit_file_header): format, treeweave and polyfit versions, dtype, shape, tol, options, domain
-    //   base_depth <n>
     //   n_subtrees <per axis>
     //   leaves <L>, then L lines: leaf <inv_span[dim]> <sum_endpoints[dim]> <coefficients>
-    //   subtrees <S>, then per subtree: subtree <lower[dim]> <upper[dim]> <max_depth> <n_nodes>
-    //     and n_nodes lines: "leaf <leaf index>" or "split <index of first child>"
+    //   subtrees <S>, then per subtree: subtree <lower[dim]> <upper[dim]> <depth[dim]> <n_nodes>
+    //     and n_nodes lines: "leaf <leaf index>" or "split <axis> <coordinate> <index of first child>"
     //   panels <P>, then P lines: panel <depth> <a[dim]> <b[dim]>
     // Leaf coefficients are polyfit's stored coefficients in its order
     // (Horner order, highest degree first; ND: row-major over axes then output).
@@ -1472,7 +1369,7 @@ class Function {
         fit_file_stream(os);
         const dim_array_t lower = box.center - box.half_length;
         const dim_array_t upper = box.center + box.half_length;
-        os << "treeweave-fit 1\n"
+        os << "treeweave-fit 2\n"
            << "treeweave_version " << TREEWEAVE_VERSION_FULL << '\n'
            << "polyfit_version " << POLYFIT_VERSION_STRING << '\n'
            << "dtype " << (std::is_same_v<value_type, float> ? "f32" : "f64") << '\n'
@@ -1501,7 +1398,7 @@ class Function {
     auto save_fit_file(const std::string &path, const detail::TreeInput &input, const box_t &box) const -> void {
         std::ostringstream os;
         fit_file_stream(os);
-        os << fit_file_header(input, box) << "base_depth " << stats_.base_depth << "\nn_subtrees";
+        os << fit_file_header(input, box) << "n_subtrees";
         for (std::size_t d = 0; d < input_dim; ++d)
             os << ' ' << n_subtrees_[d];
         os << "\nleaves " << polyfits_.size() << '\n';
@@ -1531,12 +1428,15 @@ class Function {
                 os << ' ' << st.lower()[d];
             for (std::size_t d = 0; d < input_dim; ++d)
                 os << ' ' << st.upper()[d];
-            os << ' ' << st.max_depth() << ' ' << st.size() << '\n';
+            for (const std::size_t depth : st.depth())
+                os << ' ' << depth;
+            os << ' ' << st.size() << '\n';
             for (const auto &node : st.get_nodes()) {
                 if (node.is_leaf())
                     os << "leaf " << node.poly_eval_id() << '\n';
                 else
-                    os << "split " << node.first_child_idx() << '\n';
+                    os << "split " << node.split_axis() << ' ' << node.split_at() << ' ' << node.first_child_idx()
+                       << '\n';
             }
         }
         os << "panels " << non_converged_panels_.size() << '\n';
@@ -1615,8 +1515,6 @@ class Function {
                 fail(std::string(what) + " count exceeds the fit file");
         };
 
-        expect("base_depth");
-        get(stats_.base_depth);
         expect("n_subtrees");
         for (std::size_t d = 0; d < input_dim; ++d) {
             get(n_subtrees_[d]);
@@ -1684,9 +1582,9 @@ class Function {
         }
         if (n_st != prod)
             fail("subtree count does not match n_subtrees");
-        // One subtree record holds 1 kind token, 2 * input_dim bounds, the
-        // depth, the node count and at least one node of 2 tokens.
-        check_count(n_st, 5 + 2 * input_dim, "subtree");
+        // One subtree record holds 1 kind token, 2 * input_dim bounds, input_dim
+        // depths, the node count and at least one node of 2 tokens.
+        check_count(n_st, 4 + 3 * input_dim, "subtree");
         subtrees_.reserve(n_st);
         for (std::size_t s = 0; s < n_st; ++s) {
             expect("subtree");
@@ -1696,28 +1594,41 @@ class Function {
                 get(lo[d]);
             for (std::size_t d = 0; d < input_dim; ++d)
                 get(hi[d]);
-            std::size_t depth   = 0;
+            std::array<std::size_t, input_dim> depth{};
             std::size_t n_nodes = 0;
-            get(depth);
+            for (auto &d : depth)
+                get(d);
             get(n_nodes);
             if (n_nodes == 0)
                 fail("empty subtree");
+            if (std::ranges::max(depth) >= n_nodes)
+                fail("bad subtree depth");
             // One node record is 2 tokens at least; check before the vector
             // allocates for n_nodes.
             check_count(n_nodes, 2, "node");
             std::vector<node_t> nodes(n_nodes);
             for (auto &node : nodes) {
                 std::string   kind;
-                std::uint32_t idx = 0;
+                std::uint32_t axis = 0;
+                value_type    at   = 0;
+                std::uint32_t idx  = 0;
                 if (!(is >> kind))
                     fail("missing node");
+                if (kind == "split") {
+                    get(axis);
+                    get(at);
+                }
                 get(idx);
-                if (kind == "leaf" && idx < n_leaves)
+                if (kind == "leaf" && idx < n_leaves) {
                     node.set_poly_eval_id(idx);
-                else if (kind == "split" && idx > 0 && std::size_t{idx} + n_child <= n_nodes)
+                } else if (kind == "split" && axis < input_dim && idx > 0 &&
+                           std::size_t{idx} + tree_t::n_child <= n_nodes) {
+                    node.set_split_axis(axis);
+                    node.set_split_at(at);
                     node.set_first_child_idx(idx);
-                else
+                } else {
                     fail("bad node '" + kind + " " + std::to_string(idx) + "'");
+                }
             }
             // A split names its first child; its n_child children follow in
             // the node vector. Validate the tree once here: a cycle, a
@@ -1728,7 +1639,7 @@ class Function {
                 if (nodes[i].is_leaf())
                     continue;
                 const std::size_t first = nodes[i].first_child_idx();
-                for (std::size_t c = first; c < first + n_child; ++c)
+                for (std::size_t c = first; c < first + tree_t::n_child; ++c)
                     ++parents[c];
             }
             // GCC 15+ false -Wnull-dereference on a parents[0] read outside the n_nodes loop.
@@ -1750,7 +1661,7 @@ class Function {
                 if (nodes[i].is_leaf())
                     continue;
                 const std::size_t first = nodes[i].first_child_idx();
-                for (std::size_t c = first; c < first + n_child; ++c)
+                for (std::size_t c = first; c < first + tree_t::n_child; ++c)
                     if (!seen[c]) {
                         seen[c] = true;
                         ++n_seen;
@@ -1784,7 +1695,7 @@ class Function {
     dim_array_t lower_left_{};
     dim_array_t upper_right_{};
 
-    std::vector<detail::PolyTree<Degree, Func, Policy>> subtrees_;
+    std::vector<tree_t>                                 subtrees_;
     detail::Value<std::size_t, input_dim>               n_subtrees_{};
     dim_array_t                                         inv_bin_size_{};
 
@@ -1794,9 +1705,7 @@ class Function {
 
     /// Construction-time stats reported via `print_stats()`.
     struct {
-        std::size_t   base_depth   = 0;
-        std::uint64_t n_evals_root = 0;
-        std::uint32_t t_elapsed    = 0;
+        std::uint32_t t_elapsed = 0;
     } stats_;
 };
 

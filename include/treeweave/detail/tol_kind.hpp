@@ -34,8 +34,8 @@ struct TreeInput {
     // `init_defaults` resolves the public auto value (0) at the API boundary.
     int  max_memory_mib         = 4;
     bool allow_max_depth_leaves = false;
-    /// Force BFS to refine every panel to at least this depth before
-    /// the per-panel tolerance test is allowed to mark a node as a leaf.
+    /// Halve every axis at least this many times before the per-panel
+    /// tolerance test runs.
     /// Useful for driving the leaf-table fast path: a uniformly-refined
     /// tree of depth D in input_dim K builds a 2^(K*D)-entry quantize
     /// table at construction (see PolyTree::leaf_table_), turning the

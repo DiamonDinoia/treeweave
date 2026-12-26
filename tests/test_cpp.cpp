@@ -18,6 +18,7 @@
 #include <span>
 #include <sstream>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
@@ -1790,4 +1791,115 @@ TEST_CASE("array domain with scalar output fits without a 1-element array", "[tr
     fn(xs.data(), ys.data(), ys.size());
     for (std::size_t i = 0; i < ys.size(); ++i)
         CHECK(std::abs(ys[i] - ref[i]) <= 1e-8);
+}
+
+namespace {
+// Largest |fn - f| over random points of the domain, and the number of points
+// whose leaf id differs from a plain descent from the root.
+template <class Fn, class F, std::size_t D>
+auto error_and_id_mismatches(const Fn &fn, F f, const std::array<double, D> &a, const std::array<double, D> &b)
+    -> std::pair<double, int> {
+    std::mt19937                           gen(7);
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    double                                 err        = 0.0;
+    int                                    mismatches = 0;
+    for (int i = 0; i < 20000; ++i) {
+        std::array<double, D> x;
+        for (std::size_t d = 0; d < D; ++d)
+            x[d] = a[d] + (b[d] - a[d]) * (i % 2 == 0 ? u(gen) : std::pow(u(gen), 12)); // odd: near the corner a
+        const double e = std::abs(fn(x) - f(x));
+        err            = e <= err ? err : e; // keeps a NaN
+        mismatches += fn.function().leaf_id(x) != fn.function().find_node(x).poly_eval_id();
+    }
+    return {err, mismatches};
+}
+} // namespace
+
+TEST_CASE("A steep axis is halved alone", "[treeweave][axis-split]") {
+    const auto       f2 = [](std::array<double, 2> x) { return std::tanh(40.0 * (x[1] - 0.3)) + 0.1 * x[0]; };
+    const std::array a2{0.0, 0.0};
+    const std::array b2{1.0, 1.0};
+    const auto       fn2 = fit(f2, a2, b2, 1e-8);
+    const auto      &d2  = fn2.function().get_subtrees().front().depth();
+    CHECK(d2[0] == 0);
+    CHECK(d2[1] >= 4);
+    CHECK(fn2.function().num_leaves() < 64); // equal halving of both axes needs more than 16 times that
+    const auto [err2, bad2] = error_and_id_mismatches(fn2, f2, a2, b2);
+    CHECK(err2 < 2e-8);
+    CHECK(bad2 == 0);
+
+    const auto       f3 = [](std::array<double, 3> x) { return std::sin(40.0 * x[1]) + x[0] * x[2]; };
+    const std::array a3{0.0, 0.0, 0.0};
+    const std::array b3{1.0, 1.0, 1.0};
+    const auto       fn3 = fit(f3, a3, b3, 1e-6);
+    const auto      &d3  = fn3.function().get_subtrees().front().depth();
+    CHECK(d3[0] == 0);
+    CHECK(d3[1] >= 3);
+    CHECK(d3[2] == 0);
+    const auto [err3, bad3] = error_and_id_mismatches(fn3, f3, a3, b3);
+    CHECK(err3 < 4e-6);
+    CHECK(bad3 == 0);
+}
+
+TEST_CASE("A failed fit names the axes to halve", "[treeweave][axis-split]") {
+    using input = std::array<double, 2>;
+    // Bit d of the result: halve axis d. 0: the fit is good.
+    const auto axes = [](auto g) {
+        const auto f = [g](input x) { return std::array{g(x)}; };
+        using node   = typename decltype(fit(f, input{}, input{}, 1e-6))::node_t;
+        std::vector<typename node::poly_eval_type> polyfits;
+        treeweave::detail::TreeInput               in;
+        in.tol          = 1e-6;
+        const auto mask = node{}.fit(in, f, input{0.5, 0.5}, input{0.5, 0.5}, polyfits);
+        CHECK(polyfits.size() == (mask == 0 ? 1 : 0));
+        return mask;
+    };
+    CHECK(axes([](input x) { return x[0] * x[1]; }) == 0b00);
+    CHECK(axes([](input x) { return std::sin(20.0 * x[0]) + x[1]; }) == 0b01);
+    CHECK(axes([](input x) { return x[0] + std::sin(20.0 * x[1]); }) == 0b10);
+    CHECK(axes([](input x) { return std::sin(6.0 * x[0]) + std::sin(4.0 * x[1]); }) == 0b01);
+    CHECK(axes([](input x) { return std::sin(20.0 * x[0]) + std::sin(20.0 * x[1]); }) == 0b11);
+    // The bump sits on a sample point of the error check and between the nodes
+    // of the fit: every coefficient is 0, so no axis is worse than the other.
+    CHECK(axes([](input x) {
+              const double dx = x[0] - 0.1875;
+              const double dy = x[1] - 0.1875;
+              return std::pow(std::max(0.0, 1.0 - (dx * dx + dy * dy) / 0.0025), 8);
+          }) == 0b11);
+}
+
+TEST_CASE("max_depth and min_uniform_depth count halvings per axis", "[treeweave][axis-split]") {
+    const std::array a{0.0, 0.0};
+    const std::array b{1.0, 1.0};
+    const auto       flat = fit([](std::array<double, 2>) { return 1.0; }, a, b, 1e-8, options{.min_uniform_depth = 3});
+    CHECK(flat.function().num_leaves() == 64);
+    CHECK(flat.function().get_subtrees().front().depth() == std::array<std::size_t, 2>{3, 3});
+    CHECK(flat.function().has_fast_quantize());
+
+    const auto steep = [](std::array<double, 2> x) { return std::sqrt(x[0]) + x[1]; };
+    CHECK_THROWS_AS(fit(steep, a, b, 1e-8, options{.max_depth = 4}), treeweave::MaxDepthExceeded);
+    const auto capped = fit(steep, a, b, 1e-8, options{.max_depth = 4, .allow_max_depth_leaves = true});
+    CHECK(capped.function().get_subtrees().front().depth() == std::array<std::size_t, 2>{4, 0});
+    const auto &panels = capped.function().non_converged_panels(); // x in [0, 1/16] and [1/16, 1/8]
+    CHECK(panels.size() == 2);
+    CHECK(panels.front().b == std::vector{0.0625, 1.0});
+    CHECK(panels.front().depth == 4);
+}
+
+// Too many halvings for a table of leaves: the table covers the top levels
+// and the lookup descends the rest.
+TEST_CASE("A coarse table and a descent give the leaf of the tree", "[treeweave][leaf-table]") {
+    const auto check = [](auto f, auto a, auto b) {
+        const auto  fn   = fit(f, a, b, 1e-8);
+        const auto &tree = fn.function().get_subtrees().front();
+        CHECK_FALSE(fn.function().has_fast_quantize());
+        CHECK(tree.leaf_table_size() > 1);
+        CHECK(tree.leaf_table_size() <= 4 * tree.size());
+        const auto [err, mismatches] = error_and_id_mismatches(fn, f, a, b);
+        CHECK(err < 4e-8);
+        CHECK(mismatches == 0);
+    };
+    check([](std::array<double, 1> x) { return std::sqrt(x[0]); }, std::array{0.0}, std::array{1.0});
+    check([](std::array<double, 2> x) { return std::sqrt(x[0]) + x[1]; }, std::array{0.0, -1.0}, std::array{1.0, 1.0});
+    check([](std::array<double, 2> x) { return std::sqrt(x[0] + x[1]); }, std::array{0.0, 0.0}, std::array{1.0, 1.0});
 }

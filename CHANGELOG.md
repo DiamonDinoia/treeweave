@@ -11,7 +11,18 @@ section verbatim into that release's GitHub Release notes.
 ## [Unreleased]
 
 ### Changed
+- A panel that fails the tolerance test is halved along the axis that causes
+  the error, not along every axis. The highest-degree coefficients of the
+  failed fit name the axis; axes with almost equal tails are halved together.
+  A 2D or 3D function that is steep along one axis needs fewer leaves: a 3D
+  boundary layer at `tol = 1e-6` and degree 7 goes from 974 leaves to 9.
+- Every tree has a lookup table. A tree too deep for a table of leaves gets a
+  table of its top levels and descends the rest. Before, such a tree had no
+  table and every lookup started at the root.
 - The batch path in 2D and 3D looks each point up once, not twice.
+- `max_depth` and `min_uniform_depth` count the halvings of each axis.
+- The fit file format is `treeweave-fit 2`. A file of an older version does not
+  match: the fit runs again and writes the file.
 
 ## [0.0.7] - 2026-11-13
 

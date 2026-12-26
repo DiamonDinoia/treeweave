@@ -1,7 +1,9 @@
 #ifndef TREEWEAVE_DETAIL_NODE_HPP
 #define TREEWEAVE_DETAIL_NODE_HPP
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -18,12 +20,10 @@
 
 namespace treeweave::detail {
 
-/// 8-byte tree node: child link + leaf-id slot. The `center` is recomputed
-/// during descent from the subtree's `(lo, hi)` bounds, so the node carries
-/// no per-axis geometry. `first_child_idx == kLeafSentinel` marks a leaf;
-/// `poly_eval_id` indexes the per-Function polyfits table and is meaningful
-/// only on leaves. 8 nodes per cache line in every dim, so descent loads few
-/// cachelines.
+/// Tree node: child link, leaf-id slot and split coordinate, so one descent
+/// step loads one cache line. `first_child_idx == kLeafSentinel` marks a leaf;
+/// `poly_eval_id` indexes the per-Function polyfits table on a leaf; the same
+/// slot is the split axis on an interior node.
 template <class Func, std::size_t Degree, EvalPolicy Policy = EvalPolicy::Balanced>
 class Node {
   public:
@@ -47,20 +47,27 @@ class Node {
 
     auto set_first_child_idx(std::uint32_t v) noexcept -> void { first_child_idx_ = v; }
     auto set_poly_eval_id(std::uint32_t v) noexcept -> void { poly_eval_id_ = v; }
+    /// Axis that the two children halve.
+    [[nodiscard]] TREEWEAVE_ALWAYS_INLINE auto split_axis() const noexcept -> std::uint32_t { return poly_eval_id_; }
+    auto                                       set_split_axis(std::uint32_t d) noexcept -> void { poly_eval_id_ = d; }
+    /// Coordinate on the split axis; points above it go to the second child.
+    [[nodiscard]] TREEWEAVE_ALWAYS_INLINE auto split_at() const noexcept -> value_type { return split_at_; }
+    auto                                       set_split_at(value_type v) noexcept -> void { split_at_ = v; }
 
     /// Fit this node to the requested tolerance. On success, stores the
-    /// poly_eval_id into polyfits and returns true; on failure, rolls the
-    /// appended evaluator back off `polyfits`.
+    /// poly_eval_id into polyfits and returns 0; on failure, rolls the appended
+    /// evaluator back off `polyfits` and returns the axes to halve (`bad_axes`).
     auto fit(const TreeInput &input, const Func &func, const Value<value_type, input_dim> &center,
-             const Value<value_type, input_dim> &half_length, std::vector<poly_eval_type> &polyfits) -> bool {
+             const Value<value_type, input_dim> &half_length, std::vector<poly_eval_type> &polyfits) -> std::uint32_t {
         const auto       n_polyfit_before = polyfits.size();
         const input_type lb               = center - half_length;
         const input_type ub               = center + half_length;
 
-        auto rollback_and_fail = [&polyfits, n_polyfit_before]() -> bool {
+        auto rollback_and_fail = [&]() -> std::uint32_t {
+            const std::uint32_t axes = bad_axes(polyfits.back(), input.tol);
             while (polyfits.size() != n_polyfit_before)
                 polyfits.pop_back();
-            return false;
+            return axes;
         };
 
         const auto &polyfit = polyfits.emplace_back(func, lb, ub);
@@ -97,7 +104,7 @@ class Node {
         }
 
         poly_eval_id_ = static_cast<std::uint32_t>(n_polyfit_before);
-        return true;
+        return 0;
     }
 
     /// Accept the polynomial as a leaf even though the tolerance check
@@ -111,12 +118,43 @@ class Node {
     }
 
   private:
+    /// Bit mask of the axes to halve after a failed fit. The tail of an axis is
+    /// the sum of |c| over its two highest degrees. The worst axis is halved,
+    /// and with it each axis within 20 % of it, which saves the fits in
+    /// between. When no tail is above `tol` of the polynomial (or one is not
+    /// finite), the coefficients do not show where the error comes from: halve
+    /// every axis.
+    static auto bad_axes([[maybe_unused]] const poly_eval_type &polyfit, [[maybe_unused]] double tol) -> std::uint32_t {
+        if constexpr (input_dim == 1) {
+            return 1;
+        } else {
+            const auto                    c = polyfit.coeffsMdspan(); // highest degree first, output last
+            std::array<double, input_dim> tail{};
+            double                        sum = 0;
+            for (std::size_t i = 0; i < c.size(); ++i) {
+                const double a = std::abs(static_cast<double>(c.data_handle()[i]));
+                std::size_t  r = i / output_dim;
+                sum += a;
+                for (std::size_t d = input_dim; d-- > 0; r /= c.extent(d))
+                    if (r % c.extent(d) < 2)
+                        tail[d] += a;
+            }
+            const double  cut  = std::max(0.8 * std::ranges::max(tail), tol * sum);
+            std::uint32_t axes = 0;
+            for (std::size_t d = 0; d < input_dim; ++d)
+                if (tail[d] > cut)
+                    axes |= 1U << d;
+            return axes != 0 ? axes : (1U << input_dim) - 1;
+        }
+    }
+
     std::uint32_t first_child_idx_ = kLeafSentinel;
     std::uint32_t poly_eval_id_    = kLeafSentinel;
+    value_type    split_at_        = 0;
 };
 
-// Lock the 8-B node invariant. If this fires, an extra field was added
-// or alignment regressed. Descent load-volume depends on 8 nodes per
+// Lock the 16-B node invariant. If this fires, an extra field was added
+// or alignment regressed. Descent load-volume depends on 4 nodes per
 // cache line.
 namespace detail_node_size_check {
 struct ScalarFn {
@@ -128,9 +166,9 @@ struct Array2Fn {
 struct Array3Fn {
     auto operator()(std::array<double, 3>) const -> std::array<double, 1> { return {0.0}; }
 };
-static_assert(sizeof(Node<ScalarFn, 8>) == 8, "slim Node expected to be 8 B (1D)");
-static_assert(sizeof(Node<Array2Fn, 8>) == 8, "slim Node expected to be 8 B (2D)");
-static_assert(sizeof(Node<Array3Fn, 8>) == 8, "slim Node expected to be 8 B (3D)");
+static_assert(sizeof(Node<ScalarFn, 8>) == 16, "slim Node expected to be 16 B (1D)");
+static_assert(sizeof(Node<Array2Fn, 8>) == 16, "slim Node expected to be 16 B (2D)");
+static_assert(sizeof(Node<Array3Fn, 8>) == 16, "slim Node expected to be 16 B (3D)");
 } // namespace detail_node_size_check
 
 } // namespace treeweave::detail

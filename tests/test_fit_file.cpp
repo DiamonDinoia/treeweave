@@ -391,11 +391,73 @@ TEST_CASE("fit file: off by default", "[treeweave][fit_file]") {
     CHECK_FALSE(treeweave::options{}.filename.has_value());
 }
 
+TEST_CASE("fit file: a split on an axis that does not exist throws", "[treeweave][fit_file]") {
+    const std::string path = write_tree_case("tree_bad_axis", [](std::size_t n) {
+        std::vector<std::string> v(n, "leaf 0");
+        for (std::size_t i = 0; 2 * i + 2 < n; ++i) // a valid complete tree
+            v[i] = "split 0 0.5 " + std::to_string(2 * i + 1);
+        v[0] = "split 1 0.5 1"; // the domain has axis 0 only
+        return v;
+    });
+    expect_bad_tree(path);
+}
+
+// A 2D tree with one steep axis and too deep for a table of leaves: the
+// load must restore the split axes and coordinates, not only the leaves.
+TEST_CASE("fit file: a deep 2D tree loads with the same leaves", "[treeweave][fit_file]") {
+    treeweave::options opts{};
+    opts.filename                 = temp_file("deep_2d");
+    const auto                  f = [](std::array<double, 2> x) { return std::array{std::sqrt(x[0]) + x[1]}; };
+    const std::array<double, 2> a{0.0, -1.0};
+    const std::array<double, 2> b{1.0, 1.0};
+    const auto                  fitted = fit(f, a, b, 1e-8, opts);
+    int                         calls  = 0;
+    const auto                  loaded = fit(
+        [&](std::array<double, 2> x) {
+            ++calls;
+            return f(x);
+        },
+        a, b, 1e-8, opts);
+    CHECK(calls == 0);
+    CHECK_FALSE(loaded.has_fast_quantize());
+    CHECK(loaded.get_subtrees().front().depth() == fitted.get_subtrees().front().depth());
+    for (double x = 1.0; x > 1e-15; x *= 0.7)
+        for (const double y : {-0.9, -0.1, 0.3, 0.8}) {
+            const std::array<double, 2> p{x, y};
+            CHECK(loaded.leaf_id(p) == fitted.leaf_id(p));
+            CHECK(std::abs(loaded(p)[0] - f(p)[0]) < 4e-8);
+        }
+    fs::remove(*opts.filename);
+}
+
+// The table is built from the depth in the file. When the tree is deeper than
+// that, some table entries name nodes, and the lookup must descend from them.
+TEST_CASE("fit file: a stated depth below the tree depth keeps the leaves", "[treeweave][fit_file]") {
+    auto opts          = tree_opts();
+    opts.filename      = temp_file("shallow_depth");
+    auto        f      = [](double x) { return std::exp(x); };
+    const auto  fitted = fit(f, 0.0, 1.0, 1e-10, opts);
+    std::string text   = read_text(*opts.filename);
+    const auto  pos    = text.find(" 4 31\n"); // depth 4, 31 nodes
+    REQUIRE(pos != std::string::npos);
+    text.replace(pos, 2, " 2");
+    write_text(*opts.filename, text);
+
+    const auto loaded = fit(f, 0.0, 1.0, 1e-10, opts);
+    CHECK(fitted.has_fast_quantize());
+    CHECK_FALSE(loaded.has_fast_quantize());
+    for (int i = 0; i < 64; ++i) {
+        const double x = (i + 0.5) / 64.0;
+        CHECK(loaded.leaf_id(x) == fitted.leaf_id(x));
+    }
+    fs::remove(*opts.filename);
+}
+
 TEST_CASE("fit file: a node that is its own child throws", "[treeweave][fit_file]") {
     const std::string path = write_tree_case("tree_self_loop", [](std::size_t n) {
         std::vector<std::string> v(n, "leaf 0");
-        v[0] = "split 1";
-        v[1] = "split 1"; // the children of node 1 are 1 and 2
+        v[0] = "split 0 0.5 1";
+        v[1] = "split 0 0.5 1"; // the children of node 1 are 1 and 2
         return v;
     });
     expect_bad_tree(path);
@@ -404,9 +466,9 @@ TEST_CASE("fit file: a node that is its own child throws", "[treeweave][fit_file
 TEST_CASE("fit file: a two-node cycle throws", "[treeweave][fit_file]") {
     const std::string path = write_tree_case("tree_two_cycle", [](std::size_t n) {
         std::vector<std::string> v(n, "leaf 0");
-        v[0] = "split 1";
-        v[1] = "split 1"; // nodes 1 and 2 point to children 1 and 2
-        v[2] = "split 1";
+        v[0] = "split 0 0.5 1";
+        v[1] = "split 0 0.5 1"; // nodes 1 and 2 point to children 1 and 2
+        v[2] = "split 0 0.5 1";
         return v;
     });
     expect_bad_tree(path);
@@ -415,9 +477,9 @@ TEST_CASE("fit file: a two-node cycle throws", "[treeweave][fit_file]") {
 TEST_CASE("fit file: a node with two parents throws", "[treeweave][fit_file]") {
     const std::string path = write_tree_case("tree_two_parents", [](std::size_t n) {
         std::vector<std::string> v(n, "leaf 0");
-        v[0] = "split 1";
-        v[1] = "split 3";
-        v[2] = "split 3"; // nodes 3 and 4 each have two parents
+        v[0] = "split 0 0.5 1";
+        v[1] = "split 0 0.5 3";
+        v[2] = "split 0 0.5 3"; // nodes 3 and 4 each have two parents
         return v;
     });
     expect_bad_tree(path);
@@ -426,7 +488,7 @@ TEST_CASE("fit file: a node with two parents throws", "[treeweave][fit_file]") {
 TEST_CASE("fit file: an unreachable node throws", "[treeweave][fit_file]") {
     const std::string path = write_tree_case("tree_unreachable", [](std::size_t n) {
         std::vector<std::string> v(n, "leaf 0");
-        v[0] = "split 1"; // nodes 3 .. n-1 are no child of any node
+        v[0] = "split 0 0.5 1"; // nodes 3 .. n-1 are no child of any node
         return v;
     });
     expect_bad_tree(path);
@@ -435,8 +497,8 @@ TEST_CASE("fit file: an unreachable node throws", "[treeweave][fit_file]") {
 TEST_CASE("fit file: the root used as a child throws", "[treeweave][fit_file]") {
     const std::string path = write_tree_case("tree_root_child", [](std::size_t n) {
         std::vector<std::string> v(n, "leaf 0");
-        v[0] = "split 1";
-        v[1] = "split 0"; // the children of node 1 are 0 and 1
+        v[0] = "split 0 0.5 1";
+        v[1] = "split 0 0.5 0"; // the children of node 1 are 0 and 1
         return v;
     });
     expect_bad_tree(path);

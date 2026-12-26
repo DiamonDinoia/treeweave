@@ -25,8 +25,8 @@ namespace treeweave::detail {
 /// per-axis affine map into it. Valid while the owning tree is alive.
 template <class T, std::size_t IN>
 struct QuantizeView {
-    const std::uint32_t *table = nullptr;
-    std::size_t          bits  = 0; // table depth: 2^bits bins per axis
+    const std::uint32_t        *table = nullptr;
+    std::array<std::size_t, IN> bits{}; // 2^bits[d] bins on axis d
     std::array<T, IN>    lower{}, upper{}, inv_span_bins{};
 };
 
@@ -36,25 +36,28 @@ struct QuantizeView {
 template <class T, std::size_t IN>
 [[nodiscard]] TREEWEAVE_ALWAYS_INLINE auto quantize_one(const QuantizeView<T, IN> &v, const T *x,
                                                         std::uint32_t ood_id) noexcept -> std::uint32_t {
-    const std::size_t bits   = v.bits;
-    const auto        mask_i = static_cast<std::int64_t>((std::size_t{1} << bits) - 1);
+    const auto last_bin = [&](std::size_t d) -> std::int64_t {
+        return static_cast<std::int64_t>((std::size_t{1} << v.bits[d]) - 1);
+    };
     if constexpr (IN == 1) {
         // Positive-logic gate: rejects OOD-low, finite OOD-high, NaN and ±Inf;
         // proves `x` finite and in range so the cast is UB-free.
         if (!(x[0] >= v.lower[0] && x[0] <= v.upper[0])) [[unlikely]]
             return ood_id;
         const auto fq0 = std::floor((x[0] - v.lower[0]) * v.inv_span_bins[0]);
-        const auto q0  = std::min(static_cast<std::int64_t>(fq0), mask_i);
+        const auto q0  = std::min(static_cast<std::int64_t>(fq0), last_bin(0));
         return v.table[static_cast<std::size_t>(q0)];
     } else {
-        std::size_t idx = 0;
+        std::size_t idx   = 0;
+        std::size_t shift = 0;
         for (std::size_t d = 0; d < IN; ++d) {
             // Per-axis domain gate, identical in spirit to the 1D branch.
             if (!(x[d] >= v.lower[d] && x[d] <= v.upper[d])) [[unlikely]]
                 return ood_id;
             const auto fqd = std::floor((x[d] - v.lower[d]) * v.inv_span_bins[d]);
-            const auto qd  = std::min(static_cast<std::int64_t>(fqd), mask_i);
-            idx |= static_cast<std::size_t>(qd) << (bits * d);
+            const auto qd  = std::min(static_cast<std::int64_t>(fqd), last_bin(d));
+            idx |= static_cast<std::size_t>(qd) << shift;
+            shift += v.bits[d];
         }
         return v.table[idx];
     }
@@ -110,7 +113,7 @@ TREEWEAVE_ALWAYS_INLINE auto for_each_leaf_id_batch(const QuantizeView<T, 1> &v,
 #endif
     constexpr bool kFastInt32 = std::is_same_v<T, float>;
 
-    const std::size_t mask  = (std::size_t{1} << v.bits) - 1;
+    const std::size_t mask  = (std::size_t{1} << v.bits[0]) - 1;
     const auto        lo_v  = batch_t::broadcast(v.lower[0]);
     const auto        hi_v  = batch_t::broadcast(v.upper[0]);
     const auto        inv_v = batch_t::broadcast(v.inv_span_bins[0]);
@@ -214,7 +217,7 @@ auto leaf_ids_batch(const QuantizeView<T, 1> &v, const T *xp, std::uint32_t *out
     if constexpr (std::is_same_v<T, float>) {
         using batch_t                = xsimd::batch<T>;
         constexpr std::size_t lanes  = batch_t::size;
-        const std::size_t     mask   = (std::size_t{1} << v.bits) - 1;
+        const std::size_t     mask   = (std::size_t{1} << v.bits[0]) - 1;
         const auto            lo_v   = batch_t::broadcast(v.lower[0]);
         const auto            hi_v   = batch_t::broadcast(v.upper[0]);
         const auto            inv_v  = batch_t::broadcast(v.inv_span_bins[0]);
