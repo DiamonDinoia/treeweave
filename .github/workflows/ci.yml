@@ -365,34 +365,23 @@ jobs:
       - name: Build
         run: cmake --build build/multiarch
 
-      # Diagnostic + fallback coverage: dump the runner's actual ISA (incl. the
-      # avx512 subfeatures the dispatcher does NOT individually probe, e.g. VL),
-      # then exercise each fallback variant via TREEWEAVE_FORCE_ARCH. force_dispatch
-      # only honours a level the host CPU reports as available, so this surfaces
-      # any "reported-available but actually faults" gap without masking the
-      # real native run below.
-      - name: Diagnose ISA dispatch (cpu flags + per-arch forced run)
-        continue-on-error: true
-        # set +e: the forced runs may exit non-zero (parity diffs) or crash
-        # (SIGILL). Keep going so every arch's result is reported.
-        run: |
-          set +e
-          echo "== CPU model =="; lscpu | grep -i "model name"
-          echo "== ISA features =="
-          grep -o -m1 -E 'avx512[a-z]+|avx2|fma|sse4_2' /proc/cpuinfo | sort -u | tr '\n' ' '; echo
-          bin=build/multiarch/test_c_abi
-          echo "-- default dispatch --"
-          "$bin" >/tmp/fa.out 2>&1; ec=$?
-          echo "default exit=$ec$([ "$ec" -gt 128 ] && echo " SIGNAL=$((ec - 128))") | $(tail -1 /tmp/fa.out)"
-          for arch in sse2 sse4.2 fma3+avx2 avx512bw; do
-            TREEWEAVE_FORCE_ARCH="$arch" "$bin" >/tmp/fa.out 2>&1; ec=$?
-            echo "FORCE_ARCH=$arch exit=$ec$([ "$ec" -gt 128 ] && echo " SIGNAL=$((ec - 128))") | $(tail -1 /tmp/fa.out)"
-          done
-
-      # Exact match: the dispatched binary runs natively here. (Avoid the
+      # Same gate as the Windows job below: test_c_abi fails when the active rung
+      # is not the forced one on a host that reports it available, and a rung that
+      # faults fails its run. lscpu records the runner's ISA, incl. the avx512
+      # subfeatures the dispatcher does NOT individually probe, e.g. VL. (Avoid the
       # valgrind variant, which can't execute an AVX-512 dispatch target.)
-      - name: Run C-ABI test (exercises runtime ISA dispatch)
-        run: ctest --test-dir build/multiarch -R '^(test_c_abi|check_rung_symbols|check_rung_symbols_selftest)$' -V --no-tests=error
+      - name: Run the C ABI suite once per rung
+        run: |
+          lscpu
+          fail=0
+          for arch in "" sse2 sse4.2 fma3+avx2 avx512bw; do
+            if TREEWEAVE_FORCE_ARCH="$arch" ctest --test-dir build/multiarch -R '^(test_c_abi|check_rung_symbols|check_rung_symbols_selftest)$' -V --no-tests=error; then
+              echo "RUNG_OK ${arch:-default}"
+            else
+              echo "::error::RUNG_FAIL ${arch:-default}"; fail=1
+            fi
+          done
+          exit "$fail"
 
   multiarch-arm:
     name: Multiarch dispatch smoke (aarch64)
@@ -427,20 +416,18 @@ jobs:
         run: cmake --build build/multiarch-arm
 
       # neon64 is mandatory on ARMv8-A, so forcing it must always select and run.
-      - name: Diagnose ISA dispatch (forced neon64 run)
-        continue-on-error: true
+      - name: Run the C ABI suite once per rung
         run: |
-          set +e
-          echo "== CPU model =="; lscpu | grep -i "model name"
-          bin=build/multiarch-arm/test_c_abi
-          echo "-- default dispatch --"
-          "$bin" >/tmp/fa.out 2>&1; ec=$?
-          echo "default exit=$ec$([ "$ec" -gt 128 ] && echo " SIGNAL=$((ec - 128))") | $(tail -1 /tmp/fa.out)"
-          TREEWEAVE_FORCE_ARCH=arm64+neon "$bin" >/tmp/fa.out 2>&1; ec=$?
-          echo "FORCE_ARCH=arm64+neon exit=$ec$([ "$ec" -gt 128 ] && echo " SIGNAL=$((ec - 128))") | $(tail -1 /tmp/fa.out)"
-
-      - name: Run C-ABI test (exercises runtime ISA dispatch)
-        run: ctest --test-dir build/multiarch-arm -R '^(test_c_abi|check_rung_symbols|check_rung_symbols_selftest)$' -V --no-tests=error
+          lscpu
+          fail=0
+          for arch in "" arm64+neon; do
+            if TREEWEAVE_FORCE_ARCH="$arch" ctest --test-dir build/multiarch-arm -R '^(test_c_abi|check_rung_symbols|check_rung_symbols_selftest)$' -V --no-tests=error; then
+              echo "RUNG_OK ${arch:-default}"
+            else
+              echo "::error::RUNG_FAIL ${arch:-default}"; fail=1
+            fi
+          done
+          exit "$fail"
 
   multiarch-windows:
     name: Multiarch dispatch smoke (${{ matrix.compiler }})
