@@ -122,12 +122,10 @@ jobs:
           mkdir -p _prefix
           # The glob can match a sibling asset (the treeweave-matlab-* bundle
           # shares the -macos-arm64 suffix); take the C-ABI package. Windows
-          # ships a .zip, the rest a .tar.gz.
+          # ships a .zip, the rest a .tar.gz. `cmake -E tar` reads both; the
+          # Windows runner has no unzip.
           pkgfile=$(ls pkg/${{ matrix.pattern }} | grep -v -- -matlab- | head -1)
-          case "$pkgfile" in
-            *.zip) unzip -q "$pkgfile" -d _prefix ;;
-            *)     tar -C _prefix -xzf "$pkgfile" ;;
-          esac
+          cmake -E chdir _prefix cmake -E tar xf "../$pkgfile"
           echo "pkgfile=$pkgfile" >> "$GITHUB_OUTPUT"
           ls -R _prefix | head -40 || true  # head closes the pipe under pipefail
 

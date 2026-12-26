@@ -125,7 +125,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p /tmp/whl-audit
-          for w in wheelhouse/*.whl; do unzip -oq "$w" -d /tmp/whl-audit; done
+          for w in wheelhouse/*.whl; do cmake -E chdir /tmp/whl-audit cmake -E tar xf "$PWD/$w"; done
           # A read loop, not mapfile: macOS ships bash 3.2 (see _build-c-abi.yml).
           libs=()
           while IFS= read -r lib; do
