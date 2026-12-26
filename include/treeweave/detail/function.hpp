@@ -564,9 +564,7 @@ class Function {
 
   private:
     /// Per-call scratch for the unsorted batch path (allocator-parametrised).
-    /// Leaf ids not materialised — re-quantize is cheaper than the extra L1d
-    /// traffic. `counts` serves as histogram, scan output, and scatter cursor
-    /// (Reinecke's trick).
+    /// `counts` serves as histogram, scan output, and scatter cursor (Reinecke's trick).
     template <class Allocator = std::allocator<value_type>>
     class Scratch {
         using ATraits = std::allocator_traits<Allocator>;
@@ -634,15 +632,13 @@ class Function {
             xp_packed_.ensure_size(input_dim * tile_cap);
             out_packed_.ensure_size(output_dim * tile_cap);
             counts_.ensure_size(std::size_t{n_leaves} + 1);
-            // Materialised leaf-id buffer for the descent (`!table`) path only:
-            // there pass 1 stores each point's id so pass 2 reads it back
-            // instead of re-walking the tree (a full `get_node_index` descent
-            // per point). The 1D leaf-table fast path keeps re-quantizing (one
-            // cheap SIMD quantize per W points), so it never needs this buffer.
-            const bool table = fn.subtrees_.size() == 1 && fn.subtrees_.front().has_leaf_table();
-            if (!table)
-                leaf_ids_.ensure_size(tile_cap);
             tile_cap_ = tile_cap;
+            // Pass 1 of the bin sort stores each leaf id and pass 2 reads it back.
+            // The 1D table kernel quantizes again instead (one SIMD step per W points).
+            if constexpr (input_dim == 1)
+                if (fn.subtrees_.size() == 1 && fn.subtrees_.front().has_leaf_table())
+                    return;
+            leaf_ids_.ensure_size(tile_cap);
         }
 
       private:
@@ -652,7 +648,7 @@ class Function {
         Buf<value_type>    xp_packed_;
         Buf<value_type>    out_packed_;
         Buf<std::uint32_t> counts_;
-        Buf<std::uint32_t> leaf_ids_; // descent path only; empty otherwise
+        Buf<std::uint32_t> leaf_ids_; // empty on the 1D table path
         std::size_t        tile_cap_ = 0;
 
         [[nodiscard]] auto perm_inv() noexcept { return perm_inv_.data(); }
@@ -1000,7 +996,7 @@ class Function {
         auto               *perm_inv    = s.perm_inv();
         auto               *xp_packed   = s.xp_packed();
         auto               *counts      = s.counts();
-        auto               *leaf_id_buf = s.leaf_ids(); // sized only on the descent path
+        auto               *leaf_id_buf = s.leaf_ids(); // empty on the 1D table path
 
         const bool table = subtrees_.size() == 1 && subtrees_.front().has_leaf_table();
 
@@ -1018,29 +1014,12 @@ class Function {
         // tiles — the others are write-before-read.
         std::memset(counts, 0, (n_leaves + 1) * sizeof(std::uint32_t));
 
-        // Pass 1 — histogram. On the descent (`!table`) path, also store each
-        // point's id in `leaf_ids` so pass 2 skips the second tree walk.
-        if constexpr (input_dim == 1) {
-            for (std::size_t i = 0; i < n_trg; ++i) {
-                const detail::Value<value_type, input_dim> xi(xp + i);
-                const std::uint32_t                        id = leaf_id_of(xi, ood_id, table);
-                leaf_id_buf[i]                                = id;
-                ++counts[id];
-            }
-        } else if (table) {
-            // ND with a leaf table: re-quantize is cheap, so do not materialise.
-            for (std::size_t i = 0; i < n_trg; ++i) {
-                const detail::Value<value_type, input_dim> xi(xp + (input_dim * i));
-                ++counts[leaf_id_of(xi, ood_id, table)];
-            }
-        } else {
-            // ND descent: store the id so pass 2 skips the second walk.
-            for (std::size_t i = 0; i < n_trg; ++i) {
-                const detail::Value<value_type, input_dim> xi(xp + (input_dim * i));
-                const std::uint32_t                        id = leaf_id_of(xi, ood_id, table);
-                leaf_id_buf[i]                                = id;
-                ++counts[id];
-            }
+        // Pass 1 — histogram. Store each point's id, so pass 2 skips the second lookup.
+        for (std::size_t i = 0; i < n_trg; ++i) {
+            const detail::Value<value_type, input_dim> xi(xp + (input_dim * i));
+            const std::uint32_t                        id = leaf_id_of(xi, ood_id, table);
+            leaf_id_buf[i]                                = id;
+            ++counts[id];
         }
 
         // Exclusive scan in place — counts[k] becomes the start of leaf k's
@@ -1048,8 +1027,7 @@ class Function {
         // counts[k] will equal the one-past-end of that slice (Reinecke).
         std::exclusive_scan(counts, counts + n_leaves + 1, counts, std::uint32_t{0});
 
-        // Pass 2 — scatter. The descent (`!table`) path reads the id stored in
-        // pass 1 (no re-walk). Place each point's coords at
+        // Pass 2 — scatter with the ids stored in pass 1. Place each point's coords at
         // `xp_packed[counts[id]++]` and record the inverse mapping in `perm_inv`.
         if constexpr (input_dim == 1) {
             for (std::size_t i = 0; i < n_trg; ++i) {
@@ -1061,8 +1039,7 @@ class Function {
         } else {
             for (std::size_t i = 0; i < n_trg; ++i) {
                 const detail::Value<value_type, input_dim> xi(xp + (input_dim * i));
-                // ND-table re-quantizes (cheap); ND-descent reads the stored id.
-                const std::uint32_t id  = table ? leaf_id_of(xi, ood_id, table) : leaf_id_buf[i];
+                const std::uint32_t                        id  = leaf_id_buf[i];
                 const std::uint32_t dst = counts[id]++;
                 perm_inv[i]             = dst;
                 value_type *dstp        = xp_packed + (input_dim * dst);

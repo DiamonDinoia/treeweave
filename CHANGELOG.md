@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The Release workflow (`.github/workflows/release.yml`) copies the `## [X.Y.Z]`
 section verbatim into that release's GitHub Release notes.
 
+## [Unreleased]
+
+### Changed
+- The batch path in 2D and 3D looks each point up once, not twice.
+
 ## [0.0.7] - 2026-11-13
 
 ### Added
