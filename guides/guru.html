@@ -367,8 +367,8 @@ repository.</p>
 <p>Classification stays the public <code class="docutils literal notranslate"><span class="pre">Function</span></code> machinery — <code class="docutils literal notranslate"><span class="pre">leaf_id</span></code> /
 <code class="docutils literal notranslate"><span class="pre">leaf_ids</span></code>, <code class="docutils literal notranslate"><span class="pre">num_leaves()</span></code>, <code class="docutils literal notranslate"><span class="pre">out_of_domain_id()</span></code>,
 <code class="docutils literal notranslate"><span class="pre">has_fast_quantize()</span></code>: the SIMD batch form runs when the fit has a live leaf
-table, the per-point descent otherwise; the ids are identical either way. A
-point is out-of-domain (OOD) when the fit cannot evaluate it — below
+table, a per-point lookup with a short descent otherwise; the ids are identical
+either way. A point is out-of-domain (OOD) when the fit cannot evaluate it — below
 <code class="docutils literal notranslate"><span class="pre">lower</span></code>, above <code class="docutils literal notranslate"><span class="pre">upper</span></code>, or NaN/±Inf; classification maps it to the
 sentinel id <code class="docutils literal notranslate"><span class="pre">out_of_domain_id()</span></code> (== <code class="docutils literal notranslate"><span class="pre">num_leaves()</span></code>).</p>
 <p><code class="docutils literal notranslate"><span class="pre">LaneQuantizer&lt;T,</span> <span class="pre">Arch&gt;</span></code> is the SIMD lane-level twin of <code class="docutils literal notranslate"><span class="pre">leaf_id</span></code> for a
@@ -438,8 +438,8 @@ sentinel into <code class="docutils literal notranslate"><span class="pre">eval_
 undefined behaviour in NDEBUG. Wire new callers up under a Debug or
 sanitizer build first.</p></li>
 <li><p><strong>ISA expectations.</strong> SIMD classification needs the fit’s leaf table
-(<code class="docutils literal notranslate"><span class="pre">has_fast_quantize()</span></code>); otherwise the work degenerates to per-point tree
-descent with identical ids. The numeric kernels are ISA-generic; ports below
+(<code class="docutils literal notranslate"><span class="pre">has_fast_quantize()</span></code>); otherwise each point takes a scalar lookup and a
+short tree descent, with identical ids. The numeric kernels are ISA-generic; ports below
 AVX2 run every piece on the public scalar machinery.</p></li>
 </ul>
 <p>The default kernel-policy parameter (<code class="docutils literal notranslate"><span class="pre">k</span></code>) spells

@@ -33,19 +33,19 @@ out-of-domain points.
 The leaf-table fast path
 ------------------------
 
-``PolyTree::find_leaf_id`` has a SIMD-quantize + table-lookup fast path: one
-``vcvttpd2qq`` (or scalar ``vcvttsd2si``) per point plus one ``uint32_t`` load
-from a ``2^(input_dim * D)``-entry table, in place of recursive tree descent.
-Use ``D`` for the maximum depth of the tree. treeweave builds the table when
-``D > 0`` and ``input_dim * D <= 16``. The condition does not check for
-uniform depth.
+Each lookup starts with a SIMD quantize and one load from a table of
+``uint32_t`` entries: one ``vcvttpd2qq`` (or scalar ``vcvttsd2si``) per point.
+Use ``D_k`` for the largest number of halvings of axis ``k``. When the sum of
+all ``D_k`` is from 1 to 16, the table has ``2^(D_1 + D_2 + ...)`` entries and
+each entry is a leaf. In 1D the batch path then sorts points with SIMD.
 
-When ``input_dim * D`` is more than 16, or ``D`` is 0,
-treeweave builds no table. The evaluation path then descends the tree
-for each point. Run ``Function::print_stats()`` before forcing more refinement.
-``Function::print_stats()`` reports ``Leaf table: live (N entries, K KiB)`` or
-``Leaf table: descent-only``. Table memory grows as ``2^(input_dim * D) * 4 B``,
-capped at ~256 KiB; past that treeweave skips the table.
+A tree with more halvings gets a coarser table, with at most four entries per
+tree node. An entry then names a leaf or an interior node, and the lookup
+descends from that node for each point. The table is never larger than 256 KiB.
+
+``Function::print_stats()`` reports ``Leaf table: live (N entries, K KiB)`` for
+a table of leaves and ``Leaf table: descent-only`` for a coarser one. Run it
+before forcing more refinement.
 
 Memory and degree
 -----------------

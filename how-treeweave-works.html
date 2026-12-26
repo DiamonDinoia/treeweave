@@ -357,7 +357,7 @@ polynomial evaluation with 6 coefficients per axis in 1D, 7 in 2D and 3D.</p>
 <h2>Phase 1, fit: adaptive paneling<a class="headerlink" href="#phase-1-fit-adaptive-paneling" title="Link to this heading"></a></h2>
 <p>Start with the whole domain as one box. Try to fit a degree-D polynomial
 (monomial basis, via polyfit, sampled at Chebyshev nodes). If error too large,
-split into <code class="docutils literal notranslate"><span class="pre">2^Dim</span></code> children and recurse.
+halve the box along the axis that causes the error and recurse on the two halves.
 Stop when each leaf passes the tolerance check.</p>
 <p>Three standard choices from numerical analysis make this work (see
 <a class="reference internal" href="#background-and-further-reading">Background</a>):</p>
@@ -404,34 +404,40 @@ nodes (<code class="docutils literal notranslate"><span class="pre">root</span><
 children in the flat <code class="docutils literal notranslate"><span class="pre">nodes_[]</span></code> array; leaves (<code class="docutils literal notranslate"><span class="pre">L</span></code>, <code class="docutils literal notranslate"><span class="pre">RL</span></code>, <code class="docutils literal notranslate"><span class="pre">RR</span></code>) carry a
 <code class="docutils literal notranslate"><span class="pre">poly_eval_id</span></code> that indexes into <code class="docutils literal notranslate"><span class="pre">polyfits_[]</span></code>. A descent for a query <code class="docutils literal notranslate"><span class="pre">x</span></code> walks
 one path from root to leaf, picking the child with <code class="docutils literal notranslate"><span class="pre">x</span></code> on the correct side of
-<code class="docutils literal notranslate"><span class="pre">center</span></code> at each level. In ND, swap binary splits for <code class="docutils literal notranslate"><span class="pre">2^Dim</span></code> children per
-internal node: quadtree (4) in 2D, octree (8) in 3D.</p>
-<p>In 2D / 3D the same idea applies, but each split is into 4 / 8 children
-(quadtree / octree).</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   uniform quadtree         adaptive: more leaves
-                            where f varies fast
-   ┌───────┬───────┐        ┌───┬───┬───────────┐
-   │       │       │        │   │   │           │
-   │   .   │   .   │        │ . │ . │     .     │
-   │       │       │        ├───┼───┤           │
-   ├───────┼───────┤        │ . │ . │           │
-   │       │       │        ├───┴───┼───────────┤
-   │   .   │   .   │        │       │           │
-   │       │       │        │   .   │     .     │
-   └───────┴───────┘        └───────┴───────────┘
+the split coordinate at each level.</p>
+<p>In 2D / 3D each split still makes two children: it halves the box along one
+axis. The coefficients of the failed fit name the axis. The tail of an axis is
+the sum of <code class="docutils literal notranslate"><span class="pre">|c|</span></code> over its two highest degrees, and the axis with the largest
+tail is halved. An axis within 20 % of the largest tail is halved in the next
+level without a new fit, so a function that is equally hard in every direction
+gets the 4 children of a quadtree (8 of an octree in 3D) from one failed fit.
+When the tails are within <code class="docutils literal notranslate"><span class="pre">tol</span></code> they do not show the cause of the error, and
+every axis is halved.</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   f varies equally          f varies fast in y only,
+   on both axes              near the lower edge
+   ┌───────┬───────┐        ┌───────────────────┐
+   │       │       │        │                   │
+   │   .   │   .   │        │         .         │
+   │       │       │        │                   │
+   ├───────┼───────┤        ├───────────────────┤
+   │       │       │        │         .         │
+   │   .   │   .   │        ├───────────────────┤
+   │       │       │        │         .         │
+   └───────┴───────┘        └───────────────────┘
 </pre></div>
 </div>
 <p>Phase 1 stores the result in two flat arrays, Struct-of-Arrays for cache
 locality:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   nodes_[]   : the tree (24/32/40 B per node for 1D/2D/3D)
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   nodes_[]   : the tree (16 B per node for double, 12 B for float)
    ┌────┬────┬────┬─────────┬────┬────┬─────────────────────────┐
    │ N0 │ N1 │ N2 │   ...   │ Ni │... │ each Node carries:      │
    └────┴────┴────┴─────────┴────┴────┴─────────────────────────┘
-                                        • center (split point)
+                                        • split_at (split coordinate)
                                         • first_child_idx
                                             (or 0xFFFFFFFF if leaf)
                                         • poly_eval_id
                                             → polyfits_[id]
+                                            (the split axis if not a leaf)
 
    polyfits_[]   : per-leaf monomial coefficients (packed)
    ┌──────────┬──────────┬──────────┬──────────┐
@@ -447,17 +453,19 @@ chain.</p>
 </section>
 <section id="phase-2-eval-descent">
 <h2>Phase 2, eval: descent<a class="headerlink" href="#phase-2-eval-descent" title="Link to this heading"></a></h2>
-<p>Given a query point <code class="docutils literal notranslate"><span class="pre">x</span></code>, walk down the tree:</p>
+<p>Given a query point <code class="docutils literal notranslate"><span class="pre">x</span></code>, walk down the tree. The leaf table (see the
+<a class="reference internal" href="guides/performance.html"><span class="std std-doc">performance guide</span></a>) skips the top levels of this walk,
+and all of it when the tree is shallow enough:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   x = 0.37 (1D)
 
    ┌──────────────────────────────────┐
-   │ Node 0:  center = 0.5            │   x &lt; 0.5  → child 0
+   │ Node 0:  split_at = 0.5          │   x &lt; 0.5  → child 0
    │          first_child = 1         │
    └─────────┬────────────────────────┘
              │
              ▼
    ┌──────────────────────────────────┐
-   │ Node 1:  center = 0.25           │   x &gt; 0.25 → child 1
+   │ Node 1:  split_at = 0.25         │   x &gt; 0.25 → child 1
    │          first_child = 5         │
    └─────────┬────────────────────────┘
              │
@@ -470,17 +478,9 @@ chain.</p>
    polyfits_[17].eval(x) → y
 </pre></div>
 </div>
-<p>In ND, the child index takes one bit per axis: one comparison per axis,
-4 children per 2D node, 8 per 3D node:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   2D quadtree at one level:
-
-   ┌───────┬───────┐         child_idx = (x &gt; cx) &lt;&lt; 0
-   │  10   │  11   │                   | (y &gt; cy) &lt;&lt; 1
-   │ (NW)  │ (NE)  │
-   ├───────●───────┤         the bullet is (cx, cy), the
-   │  00   │  01   │         node's split point.
-   │ (SW)  │ (SE)  │
-   └───────┴───────┘
+<p>In ND each node also names its split axis. One level costs one comparison in
+1D, 2D and 3D:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   <span class="n">child</span> <span class="o">=</span> <span class="n">first_child_idx</span> <span class="o">+</span> <span class="p">(</span><span class="n">x</span><span class="p">[</span><span class="n">split_axis</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">split_at</span><span class="p">)</span>
 </pre></div>
 </div>
 </section>
@@ -617,8 +617,8 @@ Trefethen, <em>Approximation Theory and Approximation Practice</em>).</p></li>
 <li><p>The monomial basis is “easy, fast, accurate” for degree <code class="docutils literal notranslate"><span class="pre">n</span> <span class="pre">≲</span> <span class="pre">30</span></code>, even
 though it is ill-advised at higher degree, exactly the low-degree, many-panel
 regime treeweave operates in (Helsing 2008; Shen &amp; Serkh, <em>SINUM</em> 2025).</p></li>
-<li><p>Piecewise high-order interpolation on adaptive boxes (a quadtree in 2D, an
-octree in 3D) is the standard way to beat the <code class="docutils literal notranslate"><span class="pre">nᵈ</span></code> curse of dimensionality in
+<li><p>Piecewise high-order interpolation on adaptive boxes (often a quadtree in
+2D and an octree in 3D) is the standard way to beat the <code class="docutils literal notranslate"><span class="pre">nᵈ</span></code> curse of dimensionality in
 low dimensions, at the cost of memory, the trade treeweave makes explicit.</p></li>
 </ul>
 <section id="the-math-briefly">

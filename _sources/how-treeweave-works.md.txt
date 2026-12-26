@@ -27,7 +27,7 @@ polynomial evaluation with 6 coefficients per axis in 1D, 7 in 2D and 3D.
 
 Start with the whole domain as one box. Try to fit a degree-D polynomial
 (monomial basis, via polyfit, sampled at Chebyshev nodes). If error too large,
-split into `2^Dim` children and recurse.
+halve the box along the axis that causes the error and recurse on the two halves.
 Stop when each leaf passes the tolerance check.
 
 Three standard choices from numerical analysis make this work (see
@@ -76,39 +76,45 @@ nodes (`root`, `R`) carry a `first_child_idx` pointing at the first of their two
 children in the flat `nodes_[]` array; leaves (`L`, `RL`, `RR`) carry a
 `poly_eval_id` that indexes into `polyfits_[]`. A descent for a query `x` walks
 one path from root to leaf, picking the child with `x` on the correct side of
-`center` at each level. In ND, swap binary splits for `2^Dim` children per
-internal node: quadtree (4) in 2D, octree (8) in 3D.
+the split coordinate at each level.
 
-In 2D / 3D the same idea applies, but each split is into 4 / 8 children
-(quadtree / octree).
+In 2D / 3D each split still makes two children: it halves the box along one
+axis. The coefficients of the failed fit name the axis. The tail of an axis is
+the sum of `|c|` over its two highest degrees, and the axis with the largest
+tail is halved. An axis within 20 % of the largest tail is halved in the next
+level without a new fit, so a function that is equally hard in every direction
+gets the 4 children of a quadtree (8 of an octree in 3D) from one failed fit.
+When the tails are within `tol` they do not show the cause of the error, and
+every axis is halved.
 
 ```
-   uniform quadtree         adaptive: more leaves
-                            where f varies fast
-   ┌───────┬───────┐        ┌───┬───┬───────────┐
-   │       │       │        │   │   │           │
-   │   .   │   .   │        │ . │ . │     .     │
-   │       │       │        ├───┼───┤           │
-   ├───────┼───────┤        │ . │ . │           │
-   │       │       │        ├───┴───┼───────────┤
-   │   .   │   .   │        │       │           │
-   │       │       │        │   .   │     .     │
-   └───────┴───────┘        └───────┴───────────┘
+   f varies equally          f varies fast in y only,
+   on both axes              near the lower edge
+   ┌───────┬───────┐        ┌───────────────────┐
+   │       │       │        │                   │
+   │   .   │   .   │        │         .         │
+   │       │       │        │                   │
+   ├───────┼───────┤        ├───────────────────┤
+   │       │       │        │         .         │
+   │   .   │   .   │        ├───────────────────┤
+   │       │       │        │         .         │
+   └───────┴───────┘        └───────────────────┘
 ```
 
 Phase 1 stores the result in two flat arrays, Struct-of-Arrays for cache
 locality:
 
 ```
-   nodes_[]   : the tree (24/32/40 B per node for 1D/2D/3D)
+   nodes_[]   : the tree (16 B per node for double, 12 B for float)
    ┌────┬────┬────┬─────────┬────┬────┬─────────────────────────┐
    │ N0 │ N1 │ N2 │   ...   │ Ni │... │ each Node carries:      │
    └────┴────┴────┴─────────┴────┴────┴─────────────────────────┘
-                                        • center (split point)
+                                        • split_at (split coordinate)
                                         • first_child_idx
                                             (or 0xFFFFFFFF if leaf)
                                         • poly_eval_id
                                             → polyfits_[id]
+                                            (the split axis if not a leaf)
 
    polyfits_[]   : per-leaf monomial coefficients (packed)
    ┌──────────┬──────────┬──────────┬──────────┐
@@ -124,19 +130,21 @@ chain.
 
 ## Phase 2, eval: descent
 
-Given a query point `x`, walk down the tree:
+Given a query point `x`, walk down the tree. The leaf table (see the
+[performance guide](guides/performance.rst)) skips the top levels of this walk,
+and all of it when the tree is shallow enough:
 
 ```
    x = 0.37 (1D)
 
    ┌──────────────────────────────────┐
-   │ Node 0:  center = 0.5            │   x < 0.5  → child 0
+   │ Node 0:  split_at = 0.5          │   x < 0.5  → child 0
    │          first_child = 1         │
    └─────────┬────────────────────────┘
              │
              ▼
    ┌──────────────────────────────────┐
-   │ Node 1:  center = 0.25           │   x > 0.25 → child 1
+   │ Node 1:  split_at = 0.25         │   x > 0.25 → child 1
    │          first_child = 5         │
    └─────────┬────────────────────────┘
              │
@@ -149,19 +157,11 @@ Given a query point `x`, walk down the tree:
    polyfits_[17].eval(x) → y
 ```
 
-In ND, the child index takes one bit per axis: one comparison per axis,
-4 children per 2D node, 8 per 3D node:
+In ND each node also names its split axis. One level costs one comparison in
+1D, 2D and 3D:
 
 ```
-   2D quadtree at one level:
-
-   ┌───────┬───────┐         child_idx = (x > cx) << 0
-   │  10   │  11   │                   | (y > cy) << 1
-   │ (NW)  │ (NE)  │
-   ├───────●───────┤         the bullet is (cx, cy), the
-   │  00   │  01   │         node's split point.
-   │ (SW)  │ (SE)  │
-   └───────┴───────┘
+   child = first_child_idx + (x[split_axis] > split_at)
 ```
 
 ## Phase 3, leaf evaluation: tensor-product Horner
@@ -306,8 +306,8 @@ specific points it makes that justify treeweave's choices:
 - The monomial basis is "easy, fast, accurate" for degree `n ≲ 30`, even
   though it is ill-advised at higher degree, exactly the low-degree, many-panel
   regime treeweave operates in (Helsing 2008; Shen & Serkh, *SINUM* 2025).
-- Piecewise high-order interpolation on adaptive boxes (a quadtree in 2D, an
-  octree in 3D) is the standard way to beat the `nᵈ` curse of dimensionality in
+- Piecewise high-order interpolation on adaptive boxes (often a quadtree in
+  2D and an octree in 3D) is the standard way to beat the `nᵈ` curse of dimensionality in
   low dimensions, at the cost of memory, the trade treeweave makes explicit.
 
 ### The math, briefly
