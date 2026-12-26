@@ -20,7 +20,7 @@ struct NonConvergedPanel {
 
 /// Thrown when adaptive paneling hits `options.max_depth` without converging.
 /// Carries the offending panel as a half-open domain [a, b) and the depth,
-/// so callers can identify the singular region — typically a latent
+/// so callers can identify the singular region, typically a latent
 /// singularity in the function that sampling alone cannot resolve.
 class MaxDepthExceeded : public std::exception {
   public:
@@ -49,8 +49,8 @@ class MaxDepthExceeded : public std::exception {
 
 /// Thrown when adaptive paneling pushes accumulated leaf storage past
 /// `options.max_memory_mib`. Carries the amount used, the budget, and the
-/// offending half-open panel [a, b) — the same shape as `MaxDepthExceeded`
-/// — so callers can either raise the budget or excise the singular region.
+/// offending half-open panel [a, b), the same shape as `MaxDepthExceeded`,
+/// so callers can either raise the budget or excise the singular region.
 class MemoryBudgetExceeded : public std::exception {
   public:
     template <class VecC, class VecH>
@@ -105,7 +105,7 @@ inline MaxDepthExceeded::MaxDepthExceeded(std::vector<NonConvergedPanel> panels)
     os << "Treeweave fit error: tree depth exceeded max allowed input depth (" << depth_ << ") on " << panels_.size()
        << " panel" << (panels_.size() == 1 ? "" : "s") << "; first ";
     detail::format_domain(os, a_, b_);
-    os << " — likely a singularity; subdivide manually, raise "
+    os << ": likely a singularity; subdivide manually, raise "
           "options.max_depth, or set options.allow_max_depth_leaves=true "
           "to accept best-effort leaves.";
     msg_ = os.str();
@@ -131,7 +131,7 @@ MemoryBudgetExceeded::MemoryBudgetExceeded(std::size_t used_bytes, std::size_t b
        << (static_cast<double>(used_bytes_) / (1024.0 * 1024.0)) << " MiB used vs "
        << (static_cast<double>(budget_bytes_) / (1024.0 * 1024.0)) << " MiB budget) on panel ";
     detail::format_domain(os, a_, b_);
-    os << " — raise options.max_memory_mib (or set it to -1 to disable), "
+    os << ": raise options.max_memory_mib (or set it to -1 to disable), "
           "or restrict the fit domain to skip this region.";
     msg_ = os.str();
 }

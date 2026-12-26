@@ -59,7 +59,7 @@ struct Box {
 };
 
 /// True when the tail estimate of `polyfit` exceeds `tol` for the given
-/// relative/absolute kind. 1D-only — the estimate is read off the two
+/// relative/absolute kind. 1D-only: the estimate is read off the two
 /// highest-degree monomial coefficients on the canonical [-1, 1] domain
 /// (`coeffs()` is Horner order, highest first), which generalise poorly to
 /// ND. Sample-based kinds dispatch to `sample_error_exceeds_tol`.

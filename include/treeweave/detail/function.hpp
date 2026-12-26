@@ -42,7 +42,7 @@
 // The bin-sort harness (benchmarks/treeweave_bench_binsort.cpp) is the only TU
 // that defines TREEWEAVE_BENCH_PARTITION_HOOK, compiling in `bench_partition_phases`,
 // which times the quantize / histogram / scatter sub-phases separately via the
-// x86 cycle counter (__rdtsc) — so it is inherently x86-only. Honour the request
+// x86 cycle counter (__rdtsc), so the hook is inherently x86-only. Honour the request
 // only on x86; TREEWEAVE_PARTITION_HOOK gates both the intrinsics include and the
 // method below. Never defined by the library, tests, or other examples.
 #if defined(TREEWEAVE_BENCH_PARTITION_HOOK) &&                                                                         \
@@ -190,7 +190,7 @@ auto for_each_sorted_run_1d(const F &f, const typename F::value_type *xs, std::s
 /// is materialized at construction (via `treeweave::fit`) into a flat array of
 /// subtrees over a uniform top-level grid, each subtree built BFS to the
 /// requested tolerance. After construction the object is immutable and its
-/// evaluators are thread-safe — see header docstring on `treeweave/treeweave.hpp`.
+/// evaluators are thread-safe: see header docstring on `treeweave/treeweave.hpp`.
 template <std::size_t Degree, class Func, EvalPolicy Policy = EvalPolicy::Balanced>
 class Function {
   public:
@@ -225,7 +225,7 @@ class Function {
     /// Prefetch distance in the inverse-permutation writeback stage.
     static constexpr std::size_t kLookahead = detail::kLookahead;
 
-    /// Approximate resident bytes — including subtree node arrays and the
+    /// Approximate resident bytes: including subtree node arrays and the
     /// shared polyfit coefficient store. Useful for budget validation in
     /// callers that build many Functions.
     [[nodiscard]] auto memory_usage() const noexcept -> std::size_t {
@@ -236,7 +236,7 @@ class Function {
         return mem;
     }
 
-    /// Number of leaf panels — one Horner coefficient set per leaf, indexed
+    /// Number of leaf panels: one Horner coefficient set per leaf, indexed
     /// by the leaf id the bin sort assigns. Equals the counting-sort bin count.
     [[nodiscard]] auto num_leaves() const noexcept -> std::size_t { return polyfits_.size(); }
 
@@ -354,10 +354,10 @@ class Function {
 
         // Surface a coarse memory-cost guard when the user opts into a
         // deep uniform grid. `2^(K*D) * sizeof(uint32_t)` is the per-
-        // subtree leaf-table budget *if* the table is built; we warn
-        // when this crosses 1 MiB so a stray `min_uniform_depth = 20`
+        // subtree leaf-table budget *if* the table is built. The guard
+        // fires above 1 MiB so a stray `min_uniform_depth = 20`
         // doesn't silently allocate gigabytes. (PolyTree caps the table
-        // at 64 K entries / 256 KiB anyway — past that the table
+        // at 64 K entries / 256 KiB anyway: past that the table
         // covers the top levels, but the tree itself still has 2^(K*D) leaves.)
         if (input.min_uniform_depth > 0) {
             const std::size_t bits =
@@ -404,7 +404,7 @@ class Function {
         }
 
 #ifndef NDEBUG
-        // The Function box must equal the union of subtree boxes — both
+        // The Function box must equal the union of subtree boxes, both
         // layers carry the same domain (Function for the OOD pre-check,
         // subtrees as the descent invariant). If this fires, the bin
         // decomposition has drifted from the Function's stored bounds.
@@ -512,7 +512,7 @@ class Function {
         /// Allocator-aware uninitialised buffer. Mirrors
         /// `std::make_unique_for_overwrite` semantics (no value-init on
         /// allocation) while routing alloc/dealloc through the
-        /// caller-supplied allocator. Trivial types only — never used
+        /// caller-supplied allocator. Trivial types only, never used
         /// to hold non-trivial T.
         template <class T>
         class Buf {
@@ -622,11 +622,11 @@ class Function {
     /// (`soa_out[d][k]` is point k's component d) instead of an interleaved
     /// `[c0 c1 ... cD-1 c0 c1 ...]` stream in a single buffer. Delegates
     /// to polyfit's SoA P2 overload (`FuncEvalND::operator()(pts, soa,
-    /// count)`) so the per-leaf kernel writes SoA natively — no AoS
+    /// count)`) so the per-leaf kernel writes SoA natively, no AoS
     /// materialise + deinterleave detour. Each `soa_out[d]` must hold
     /// `n_trg` elements.
     ///
-    /// Only available when `output_dim > 1` — for scalar outputs the AoS
+    /// Only available when `output_dim > 1`, for scalar outputs the AoS
     /// and SoA layouts coincide, so the AoS overload is the canonical
     /// entry point.
     template <class Allocator = std::allocator<value_type>, class K = detail::InlineKernels>
@@ -700,7 +700,7 @@ class Function {
         }
 
         // Below this point the counting-sort overhead likely exceeds the
-        // SIMD gain — fall through to scalar per-point.
+        // SIMD gain: fall through to scalar per-point.
         if (n_trg < kSortThreshold) {
             for (std::size_t i_trg = 0; i_trg < n_trg; ++i_trg) {
                 const detail::Value<value_type, input_dim>  xi(xp + (input_dim * i_trg));
@@ -713,7 +713,7 @@ class Function {
         // Tile the batch path so the per-tile working set fits L1d/L2.
         // The adaptive floor `n_leaves * kMinPtsPerLeaf` keeps each tile
         // populated enough to amortise the polyfit batch kernel's
-        // per-call setup — high-leaf-count Functions (e.g. 2D bump,
+        // per-call setup: high-leaf-count Functions (e.g. 2D bump,
         // ~7700 leaves) regress sharply at a hard 64 K tile.
         const std::size_t tile_K = std::max(kDefaultTileK, polyfits_.size() * kMinPtsPerLeaf);
 
@@ -747,7 +747,7 @@ class Function {
     ///
     /// No `leaf_ids` write, no counts/prefix-sum, no scatter into
     /// `xp_packed`, no permute back from `out_packed`, no scratch
-    /// allocation at all — the input and output buffers themselves
+    /// allocation at all: the input and output buffers themselves
     /// are the packed layout, and the run-length scan amortizes the
     /// per-leaf eval as well as the counting sort did.
     ///
@@ -759,7 +759,7 @@ class Function {
     /// is ~3–4× faster than calling `operator()(xp, res, n)` on the
     /// same buffer: ~1.5 ns/eval vs ~5.5 ns/eval at N=1e6 across both
     /// the leaf-table fast path and the descent fallback. ins/eval drops
-    /// from ~36 to ~14 — exactly the work removed by skipping stages
+    /// from ~36 to ~14: exactly the work removed by skipping stages
     /// 2, 3, 5 of the unsorted pipeline.
     ///
     /// `res` must hold `n * output_dim` elements. Restricted to
@@ -768,7 +768,7 @@ class Function {
     /// Sorted-input + SoA output (1D). Same monotone-leaf-id trick as
     /// the AoS sorted path, but each per-leaf run dispatches to
     /// polyfit's SoA P2 overload and writes straight into the caller's
-    /// per-component buffers — no permute, no scatter. Only available
+    /// per-component buffers: no permute, no scatter. Only available
     /// when `output_dim > 1`; for scalar outputs the AoS `sorted(...)`
     /// is canonical.
     template <class K = detail::InlineKernels>
@@ -946,10 +946,10 @@ class Function {
         }
 
         // `counts` is the only scratch buffer that needs reset between
-        // tiles — the others are write-before-read.
+        // tiles: the others are write-before-read.
         std::memset(counts, 0, (n_leaves + 1) * sizeof(std::uint32_t));
 
-        // Pass 1 — histogram. Store each point's id, so pass 2 skips the second lookup.
+        // Pass 1: histogram. Store each point's id, so pass 2 skips the second lookup.
         for (std::size_t i = 0; i < n_trg; ++i) {
             const detail::Value<value_type, input_dim> xi(xp + (input_dim * i));
             const std::uint32_t                        id = leaf_id_of(xi, ood_id, subtrees_.size() == 1);
@@ -957,12 +957,12 @@ class Function {
             ++counts[id];
         }
 
-        // Exclusive scan in place — counts[k] becomes the start of leaf k's
+        // Exclusive scan in place: counts[k] becomes the start of leaf k's
         // packed slice. After the scatter below consumes it as a cursor,
         // counts[k] will equal the one-past-end of that slice (Reinecke).
         std::exclusive_scan(counts, counts + n_leaves + 1, counts, std::uint32_t{0});
 
-        // Pass 2 — scatter with the ids stored in pass 1. Place each point's coords at
+        // Pass 2: scatter with the ids stored in pass 1. Place each point's coords at
         // `xp_packed[counts[id]++]` and record the inverse mapping in `perm_inv`.
         if constexpr (input_dim == 1) {
             for (std::size_t i = 0; i < n_trg; ++i) {
@@ -1010,7 +1010,7 @@ class Function {
 
         std::array<std::uint64_t, 3> acc{0, 0, 0};
         for (std::size_t r = 0; r < reps; ++r) {
-            // (1) Quantize only — store the id into perm_inv so the loop is
+            // (1) Quantize only: store the id into perm_inv so the loop is
             //     not dead-code-eliminated.
             const std::uint64_t t0 = __rdtsc();
             st.for_each_leaf_id_batch(xp, ood_id, n, [&](std::size_t i, std::uint32_t id) { perm_inv[i] = id; });
@@ -1093,7 +1093,7 @@ class Function {
         auto *out_packed = s.out_packed();
         auto *counts     = s.counts();
 
-        // Stage 4 — per-leaf SIMD batch eval into the interleaved out_packed.
+        // Stage 4: per-leaf SIMD batch eval into the interleaved out_packed.
         const std::uint32_t ood_off = dispatch_packed_leaves(
             counts, n_leaves, [&](std::uint32_t id, std::uint32_t off, std::uint32_t cnt) -> void {
                 if constexpr (poly_eval::detail::hasTupleSize_v<input_type>) {
@@ -1156,14 +1156,14 @@ class Function {
         auto *counts    = s.counts();
 
         // Per-component packed output bases. The SoA reinterpretation of
-        // `out_packed_` — see Scratch::out_soa_base.
+        // `out_packed_`: see Scratch::out_soa_base.
         std::array<value_type *, output_dim> out_soa_packed{};
         poet::static_for<output_dim>([&](auto D) -> void {
             constexpr std::size_t d = D;
             out_soa_packed[d]       = s.out_soa_base(d);
         });
 
-        // Stage 4 — per-leaf SIMD batch eval via the SoA P2 overload
+        // Stage 4: per-leaf SIMD batch eval via the SoA P2 overload
         // (FuncEvalND) for array-spelled inputs; FuncEval's AoS-batch overload
         // for scalar 1D where output_dim == 1 collapses SoA and AoS.
         const std::uint32_t ood_off = dispatch_packed_leaves(
@@ -1185,7 +1185,7 @@ class Function {
                 }
             });
 
-        // Fill OOD slots with NaN — per-component stride-1 stores.
+        // Fill OOD slots with NaN: per-component stride-1 stores.
         const std::uint32_t ood_cnt = counts[ood_id] - ood_off;
         if (ood_cnt) {
             constexpr value_type nan_v = std::numeric_limits<value_type>::quiet_NaN();
@@ -1197,7 +1197,7 @@ class Function {
             });
         }
 
-        // Permute outputs back to caller order — per-component stride-1
+        // Permute outputs back to caller order, per-component stride-1
         // stores into `soa_out[d]`.
         for (std::size_t i = 0; i < n_trg; ++i) {
             if (i + kLookahead < n_trg) {
@@ -1223,12 +1223,12 @@ class Function {
     ///
     /// ND residual: `polyfit::FuncEvalND::evalCanonical` is not
     /// always-inlined upstream, so leaf eval keeps one `callq` per ND
-    /// point. `TREEWEAVE_FLATTEN` here doesn't fix it — the durable fix is
+    /// point. `TREEWEAVE_FLATTEN` here doesn't fix it, the durable fix is
     /// `PF_ALWAYS_INLINE` on `evalCanonical`.
     template <class K = detail::InlineKernels>
     [[nodiscard]] TREEWEAVE_ALWAYS_INLINE auto operator()(const input_type &x, const K &k = {}) const noexcept
         -> output_type {
-        // NaN-fill every output component — matches the batch path's OOD bucket.
+        // NaN-fill every output component: matches the batch path's OOD bucket.
         // A bare `output_type{nan}` aggregate-initialises only the first element
         // of a multi-output `std::array`, leaving the rest zero (a scalar/batch
         // disagreement caught by the SoA batch test).
