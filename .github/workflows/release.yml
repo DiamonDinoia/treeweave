@@ -1,6 +1,6 @@
 name: Release
 
-# Atomic, human-dispatched release — the "release button".
+# Atomic, human-dispatched release: the "release button".
 #
 # The tag `v<version>` is created ONLY after every step that can plausibly fail
 # has succeeded: preflight -> build -> smoke -> PyPI publish -> tag push ->
@@ -8,7 +8,7 @@ name: Release
 # v<version> is a reliable marker for "this release is complete and on PyPI".
 #
 # Dispatch with dry_run=true (the default) to prove every gate without side
-# effects — no PyPI publish, no tag, no GitHub Release.
+# effects: no PyPI publish, no tag, no GitHub Release.
 #
 # Preconditions enforced by the `preflight` job:
 #   - all four hand-synced version files match the `version` input
@@ -16,7 +16,7 @@ name: Release
 #   - v<version> tag does not already exist
 #   - <version> is not already on PyPI
 #   - the FAST gate workflows have a GREEN run on HEAD: the per-language binding
-#     workflows (python.yml, julia.yml, fortran.yml, octave.yml, js.yml —
+#     workflows (python.yml, julia.yml, fortran.yml, octave.yml, js.yml,
 #     matlab.yml is best-effort, not gated) and install-smoke.yml (C find_package,
 #     C++ FetchContent, pip). ci.yml (27-leg matrix) and testpypi.yml still run on
 #     every push for coverage but DO NOT gate the release: this pipeline rebuilds
@@ -96,7 +96,7 @@ jobs:
           set -euo pipefail
           sha="${{ github.sha }}"
           fail=0
-          # FAST gate only: the per-language wrappers + the install recipes —
+          # FAST gate only: the per-language wrappers + the install recipes,
           # the ~10-min workflows that uniquely validate each binding. ci.yml and
           # testpypi.yml are intentionally NOT gated (they still run on every push
           # for coverage but no longer make a release dispatch wait ~90 min); this
@@ -106,7 +106,7 @@ jobs:
               "repos/${{ github.repository }}/actions/workflows/$wf/runs?head_sha=$sha&per_page=10" \
               --jq '[.workflow_runs[] | select(.event=="push" or .event=="workflow_dispatch" or .event=="schedule")][0] // empty')
             if [ -z "$run_json" ]; then
-              echo "::error::no run of $wf found for $sha — push first and wait for it before cutting a release"
+              echo "::error::no run of $wf found for $sha: push first and wait for it before cutting a release"
               fail=1
               continue
             fi
@@ -139,10 +139,9 @@ jobs:
     with:
       ref: ${{ needs.preflight.outputs.sha }}
 
-  # Prebuilt MATLAB MEX bundles (win/linux/mac), built ONLY here — zero per-push
-  # cost. Every leg is continue-on-error inside the reusable workflow, so a MEX
-  # hiccup surfaces as a missing optional asset, never a blocked release. NOT in
-  # publish-and-tag's needs (mirrors smoke-matlab); its artifacts flow into
+  # Prebuilt MATLAB MEX bundles (win/linux/mac), built ONLY here, zero per-push
+  # cost. NOT in publish-and-tag's needs (mirrors smoke-matlab), so a red leg is a
+  # missing optional asset, never a blocked release; its artifacts flow into
   # github-release.
   build-mex:
     name: Build MATLAB MEX
@@ -154,7 +153,7 @@ jobs:
 
   # Build the portable WASM JS/TS package and `npm pack` it. The published
   # package is WASM-only (the native .node is single-platform; the runtime falls
-  # back to WASM when it is absent), so it runs everywhere — Node and browser.
+  # back to WASM when it is absent), so it runs everywhere, Node and browser.
   # The .tgz flows into github-release as a downloadable asset; publish-npm
   # (below) pushes the same build to the registry via OIDC.
   # Per-platform native N-API addons (treeweave.node), laid out as
@@ -261,7 +260,7 @@ jobs:
   # ---- Smoke: re-verify each wrapper against the ACTUAL release artifacts ----
 
   smoke-python:
-    name: Smoke — Python (twine + pip install built wheel)
+    name: Smoke, Python (twine + pip install built wheel)
     needs: build-wheels
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -302,7 +301,7 @@ jobs:
           EOF
 
   smoke-cxx:
-    name: Smoke — C/C++/Fortran (against C-ABI tarball)
+    name: Smoke, C/C++/Fortran (against C-ABI tarball)
     needs: [preflight, build-c-abi]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -333,12 +332,14 @@ jobs:
         run: |
           mkdir -p _prefix
           tar -C _prefix -xzf pkg/treeweave-${{ inputs.version }}-linux-x86_64.tar.gz
-          ls -R _prefix | head -40 || true  # head closes the pipe under pipefail
+          # No pipe into head: a closed pipe would trip pipefail on ls.
+          ls -R _prefix > /tmp/prefix-listing.txt
+          head -n 40 /tmp/prefix-listing.txt
 
-      - name: C — find_package(treeweave) + link treeweave_c
+      - name: C, find_package(treeweave) + link treeweave_c
         run: bash .github/scripts/smoke_find_package.sh "$PWD/_prefix"
 
-      - name: C++ — FetchContent header-only consumer
+      - name: C++, FetchContent header-only consumer
         run: |
           mkdir -p fc_consumer
           cat > fc_consumer/CMakeLists.txt <<EOF
@@ -367,12 +368,12 @@ jobs:
           cmake --build fc_consumer/build -j
           ./fc_consumer/build/app
 
-      - name: Fortran — consumer built against the tarball's treeweave_c
+      - name: Fortran, consumer built against the tarball's treeweave_c
         run: |
           mkdir -p ftn_consumer
           # The Fortran binding (treeweave.f90) is a thin iso_c_binding shim over
           # the C ABI, so a consumer just needs find_package(treeweave) and the
-          # treeweave::treeweave_c target — no in-tree build required.
+          # treeweave::treeweave_c target: no in-tree build required.
           cat > ftn_consumer/CMakeLists.txt <<EOF
           cmake_minimum_required(VERSION 3.25)
           project(consumer Fortran)
@@ -389,7 +390,7 @@ jobs:
           echo "Fortran consumer OK"
 
   smoke-julia:
-    name: Smoke — Julia (from source, LIBTREEWEAVE_C -> tarball)
+    name: Smoke, Julia (from source, LIBTREEWEAVE_C -> tarball)
     needs: [preflight, build-c-abi]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -422,14 +423,14 @@ jobs:
             Pkg.develop(path="bindings/julia/Treeweave")
             Pkg.build("Treeweave"; verbose=true)
             p = include(joinpath(pwd(), "bindings/julia/Treeweave/deps/deps.jl"))
-            isempty(p) && error("deps.jl empty — LIBTREEWEAVE_C not resolved")
+            isempty(p) && error("deps.jl empty: LIBTREEWEAVE_C not resolved")
             isfile(p)  || error("resolved libtreeweave_c path does not exist: $p")
             @info "resolved libtreeweave_c" path=p
             Pkg.test("Treeweave")
           '
 
   smoke-octave:
-    name: Smoke — Octave (MEX + suite)
+    name: Smoke, Octave (MEX + suite)
     needs: [preflight, build-c-abi]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -452,11 +453,11 @@ jobs:
       - name: Run Octave suite (matlab_treeweave)
         run: ctest --test-dir build/bindings-octave -R matlab_treeweave --output-on-failure --no-tests=error
 
-  # Best-effort: the build is a gate but running needs a license MathWorks'
-  # hosted licensing does not reliably grant outside matlab-actions. NOT in
-  # publish-and-tag's needs — the Octave job above is the blocking runtime gate.
+  # Best-effort: this job is absent from publish-and-tag's needs, so a red result
+  # is visible but never stops a release. The Octave job above is the blocking
+  # runtime gate.
   smoke-matlab:
-    name: Smoke — MATLAB (best-effort)
+    name: Smoke, MATLAB (best-effort)
     needs: [preflight, build-c-abi]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -483,9 +484,21 @@ jobs:
           cmake --preset bindings-matlab
           cmake --build build/bindings-matlab -j
 
+      # An unlicensed runner is an environment precondition, not a defect, so it is
+      # classified by name and skipped. Every other failure fails the job.
       - name: Run MATLAB suite (matlab_treeweave)
-        continue-on-error: true
-        run: ctest --test-dir build/bindings-matlab -R matlab_treeweave --output-on-failure --no-tests=error
+        run: |
+          set -euo pipefail
+          ec=0
+          ctest --test-dir build/bindings-matlab -R matlab_treeweave --output-on-failure --no-tests=error >/tmp/matlab.log 2>&1 || ec=$?
+          cat /tmp/matlab.log
+          if [ "$ec" -eq 0 ]; then exit 0; fi
+          if grep -q "MathWorks Licensing Error" /tmp/matlab.log; then
+            echo "::notice::MATLAB is unlicensed on this runner; smoke-octave gates this suite."
+            exit 0
+          fi
+          echo "::error::MATLAB suite failed (exit $ec)"
+          exit 1
 
   # Tag + PyPI publish live in the SAME job so they share a success boundary: if
   # PyPI publish fails, the tag is rolled back immediately. "Tag exists" is
@@ -537,8 +550,11 @@ jobs:
       - name: Rollback tag on PyPI failure
         if: failure() && steps.tag.outputs.pushed == 'true'
         run: |
-          echo "::warning::PyPI publish failed — deleting tag v${{ inputs.version }} to keep the tag/release invariant"
-          git push --delete origin "v${{ inputs.version }}" || true
+          set -euo pipefail
+          echo "::warning::PyPI publish failed, deleting tag v${{ inputs.version }} to keep the tag/release invariant"
+          # The step runs only when the push succeeded, so the tag exists. errexit
+          # makes a failed delete loud: a tag with no PyPI release needs manual repair.
+          git push --delete origin "v${{ inputs.version }}"
 
   # GitHub Release uses the tag that now exists, with the CHANGELOG section as
   # the body and all tarballs + wheels + sdist attached.

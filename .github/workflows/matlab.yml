@@ -1,11 +1,11 @@
 name: MATLAB
 
 # Real MATLAB (not Octave): setup-matlab@v3 puts MATLAB on PATH so the
-# bindings-matlab preset's FindMatlab picks it up and the MEX compiles — that
-# build is the hard gate here. Actually *running* the suite needs a license,
+# bindings-matlab preset's FindMatlab picks it up and the MEX compiles. That
+# build is the hard gate here. *Running* the suite needs a license,
 # which MathWorks' hosted licensing does not reliably grant for `matlab -batch`
 # launched outside matlab-actions/run-command (observed: "MathWorks Licensing
-# Error 1"). The run step is therefore best-effort; octave.yml runs the identical
+# Error 1"). The run step therefore skips on that error only; octave.yml runs the identical
 # `matlab_treeweave` test and is the blocking runtime gate. This workflow is NOT
 # a hard release gate (see release.yml preflight). Split out from the former
 # bindings.yml so it earns its own (best-effort) status badge.
@@ -46,7 +46,7 @@ jobs:
 
       # bindings-matlab sets TREEWEAVE_BUILD_MATLAB=ON; with MATLAB (and no
       # mkoctfile) present, the MATLAB MEX backend is selected. The mwrap gateway
-      # is checked in (bindings/matlab/generated/) and compiled directly — no CPM,
+      # is checked in (bindings/matlab/generated/) and compiled directly, no CPM,
       # no mwrap, no bison/flex. The regen-check job below guards its freshness.
       - name: Configure + build the MATLAB MEX
         run: |
@@ -54,11 +54,21 @@ jobs:
           cmake --build build/bindings-matlab -j
 
       # test_treeweave.m calls error() on any failure -> matlab -batch exits non-zero.
-      # Best-effort: skip blocking CI when no MATLAB license is available on the
-      # runner (the Octave job is the blocking runtime gate). Build above stays a gate.
+      # An unlicensed runner is an environment precondition, not a defect, so it is
+      # classified by name and skipped. Every other failure fails the job.
       - name: Run MATLAB suite (matlab_treeweave)
-        continue-on-error: true
-        run: ctest --test-dir build/bindings-matlab -R matlab_treeweave --output-on-failure --no-tests=error
+        run: |
+          set -euo pipefail
+          ec=0
+          ctest --test-dir build/bindings-matlab -R matlab_treeweave --output-on-failure --no-tests=error >/tmp/matlab.log 2>&1 || ec=$?
+          cat /tmp/matlab.log
+          if [ "$ec" -eq 0 ]; then exit 0; fi
+          if grep -q "MathWorks Licensing Error" /tmp/matlab.log; then
+            echo "::notice::MATLAB is unlicensed on this runner; octave.yml gates this suite."
+            exit 0
+          fi
+          echo "::error::MATLAB suite failed (exit $ec)"
+          exit 1
 
   # Windows MEX, built and *run* under several MATLAB releases. Until v0.0.4 no
   # Windows job ever loaded the MEX it built, and three releases shipped a MEX
@@ -139,7 +149,7 @@ jobs:
   # The mwrap gateway (bindings/matlab/generated/) is checked in and compiled by
   # default. This job is the only thing keeping it in sync with treeweave.mw:
   # rerun mwrap and fail if the output differs from what's committed. Fast (no
-  # MATLAB) — CMake + the mwrap generator + a git diff.
+  # MATLAB), needing only CMake, the mwrap generator and a git diff.
   regen-check:
     name: mwrap gateway is up to date
     runs-on: ubuntu-24.04

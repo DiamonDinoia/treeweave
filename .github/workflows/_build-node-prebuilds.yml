@@ -1,13 +1,13 @@
 name: Build Node prebuilds
 
-# Reusable builder (workflow_call only — leading underscore marks it internal).
+# Reusable builder (workflow_call only, leading underscore marks it internal).
 # Produces per-platform native N-API addons (treeweave.node) as run artifacts,
 # laid out under prebuilds/<platform>-<arch>/ so node-gyp-build picks the right
 # one at install/runtime. The Release orchestrator (release.yml) calls this and
 # bundles the assembled prebuilds/ into the npm package before pack/publish.
 #
 # N-API is ABI-stable across Node majors (the addon builds with NAPI_VERSION=8),
-# so ONE binary per platform serves every Node version — no per-Node matrix,
+# so ONE binary per platform serves every Node version, no per-Node matrix,
 # unlike Python wheels. Each Linux leg runs inside the same manylinux_2_28 image
 # the wheels/C-ABI use, so the glibc floor is 2.28, not the runner's. x86 enables
 # TREEWEAVE_C_MULTIARCH (one binary dispatches SSE4.2/AVX2/AVX-512 at runtime);
@@ -40,13 +40,13 @@ jobs:
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
     container: ${{ matrix.container }}
-    # Best-effort legs (optional: true) may fail without blocking a RELEASE — a
+    # Best-effort legs (optional: true) may fail without blocking a RELEASE: a
     # missing prebuild just means that platform falls back to the bundled WASM
     # backend, and release.yml deliberately keeps the npm/GitHub Release going
     # (see its github-release always() gate). But js-prebuilds.yml runs this same
     # builder per-PR with fail_on_error=true, so a regression on ANY platform is
     # caught pre-merge rather than surfacing silently at release time. Linux is
-    # always required (no optional flag) — it has no WASM-only fallback story.
+    # always required (no optional flag): it has no WASM-only fallback story.
     continue-on-error: ${{ matrix.optional == 'true' && !inputs.fail_on_error }}
     strategy:
       fail-fast: false
@@ -123,7 +123,7 @@ jobs:
           if [[ "${{ matrix.platdir }}" == win32-* ]]; then
             # Windows node ships no C headers and MSVC needs node's import lib to
             # resolve napi_* (see js CMakeLists). Fetch both from the dist for the
-            # exact node version set up above — the node-gyp approach.
+            # exact node version set up above: the node-gyp approach.
             nodever=$(node -p 'process.version')
             curl -fL -o node.lib "https://nodejs.org/dist/${nodever}/win-x64/node.lib"
             curl -fL -o node-headers.tar.gz "https://nodejs.org/dist/${nodever}/node-${nodever}-headers.tar.gz"

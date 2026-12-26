@@ -3,7 +3,7 @@ name: Benchmark Showcase
 # Builds each language's benchmark, has each emit a machine-readable YAML
 # (via the TREEWEAVE_BENCH_YAML env var), then aggregates the per-language
 # results into cross-language speedup SVGs that are force-pushed to the
-# orphaned `benchmark-results` branch — so the README and the docs can embed
+# orphaned `benchmark-results` branch, so the README and the docs can embed
 # them by raw.githubusercontent.com URL. Styled after poet's benchmarks.yml.
 #
 # This is intentionally separate from bench.yml (nanobench time-series) and
@@ -215,6 +215,7 @@ jobs:
 
       - name: Generate charts and the README summary
         run: |
+          set -euo pipefail
           python scripts/generate_benchmark_plot.py --self-test
           ls -la bench_results
           python scripts/generate_benchmark_plot.py --results-dir bench_results --output-dir charts

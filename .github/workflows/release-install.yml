@@ -1,20 +1,20 @@
 name: Release install
 
-# Validates that a PUBLISHED release is actually installable by a downstream
-# user — the paths that only exist after publishing, which install-smoke.yml
+# Validates that a PUBLISHED release is installable by a downstream
+# user: the paths that only exist after publishing, which install-smoke.yml
 # (TestPyPI / in-tree find_package / FetchContent) and the in-release
 # verify-prebuilt job cannot cover:
 #
-#   * pip-from-pypi      — `pip install treeweave` from the real PyPI index
+#   * pip-from-pypi     : `pip install treeweave` from the real PyPI index
 #                          across linux/macOS/windows × py3.9/3.12, then a tiny
 #                          fit+eval smoke (tests/smoke/pip_smoke.py).
-#   * c-abi-from-release — `gh release download` each per-platform C-ABI tarball
+#   * c-abi-from-release: `gh release download` each per-platform C-ABI tarball
 #                          asset, then a consumer cmake project does
 #                          find_package(treeweave) + compile + run.
-#   * npm-from-registry  — `npm install @flatironinstitute/treeweave` from the
+#   * npm-from-registry : `npm install @flatironinstitute/treeweave` from the
 #                          real npm registry (WASM-only, so any OS), then
 #                          tests/smoke/npm_smoke.mjs fits + evals.
-#   * wasm-from-release  — `gh release download` the standalone treeweave.wasm +
+#   * wasm-from-release : `gh release download` the standalone treeweave.wasm +
 #                          treeweave.mjs assets (the web-fetch path, no npm), then
 #                          tests/smoke/wasm_smoke.mjs fits + evals.
 #
@@ -39,7 +39,7 @@ permissions:
 
 jobs:
   pip-from-pypi:
-    name: pip install (PyPI) — ${{ matrix.os }} py${{ matrix.python-version }}
+    name: pip install (PyPI) on ${{ matrix.os }} py${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -127,7 +127,9 @@ jobs:
           pkgfile=$(ls pkg/${{ matrix.pattern }} | grep -v -- -matlab- | head -1)
           cmake -E chdir _prefix cmake -E tar xf "../$pkgfile"
           echo "pkgfile=$pkgfile" >> "$GITHUB_OUTPUT"
-          ls -R _prefix | head -40 || true  # head closes the pipe under pipefail
+          # No pipe into head: a closed pipe would trip pipefail on ls.
+          ls -R _prefix > /tmp/prefix-listing.txt
+          head -n 40 /tmp/prefix-listing.txt
 
       - name: find_package(treeweave) + link treeweave_c + run
         shell: bash
@@ -183,7 +185,7 @@ jobs:
           ./app
 
   npm-from-registry:
-    name: npm install (registry) — ${{ matrix.os }}
+    name: npm install (registry) on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:

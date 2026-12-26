@@ -1,6 +1,6 @@
 name: Build MATLAB MEX bundles
 
-# Reusable builder (workflow_call only — leading underscore marks it internal).
+# Reusable builder (workflow_call only, leading underscore marks it internal).
 # Produces self-contained, prebuilt MATLAB MEX bundles for linux-x64,
 # windows-x64, macos-arm64 and macos-x64 as run artifacts, at a static X.Y.Z.
 # Called by the Release orchestrator (release.yml); never triggered on its own.
@@ -10,9 +10,9 @@ name: Build MATLAB MEX bundles
 # done. Each bundle ships bindings/matlab/treeweave.m, the checked-in mwrap tw_*.m
 # stubs (bindings/matlab/generated/), and the compiled treeweave_mex.<ext>.
 #
-# The mwrap gateway is checked in, so no leg runs mwrap (the MSVC link of mwrap's
-# flex/bison globals never resolved — the old Windows blocker). Windows now just
-# compiles the gateway + links the C ABI like every other platform.
+# The mwrap gateway is checked in, so no leg runs mwrap. The MSVC link of mwrap's
+# flex/bison globals never resolved, which was the old Windows blocker. Windows
+# now compiles the gateway + links the C ABI like every other platform.
 #
 # fail-fast:false so one leg never cancels the others. linux-x64 + windows-x64
 # are gating; the macOS legs are best-effort (continue-on-error) since their
@@ -40,7 +40,7 @@ jobs:
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 60
     # linux-x64 + windows-x64 are validated and gating; the macOS legs stay
-    # best-effort (best_effort:true) — the runtime-dispatch fan-out is unproven
+    # best-effort (best_effort:true): the runtime-dispatch fan-out is unproven
     # there and an Apple-runner hiccup must never block the release.
     continue-on-error: ${{ matrix.best_effort || false }}
     strategy:
@@ -72,7 +72,7 @@ jobs:
             best_effort: true
           # macos-15-intel is the last Intel runner image. MATLAB R2025b is the
           # final release available for Intel Mac (R2026a+ is Apple-silicon only),
-          # so pin it — the default 'latest' fails to install on Intel.
+          # so pin it: the default 'latest' fails to install on Intel.
           - name: macos-x64
             runs-on: macos-15-intel
             ext: mexmaci64
@@ -100,9 +100,9 @@ jobs:
           cache-tools: true
 
       # mwrap's CMake build generates its parser/lexer, so it needs bison + flex.
-      # Linux/macOS runners ship them; Windows does not — winflexbison3 provides
+      # Linux/macOS runners ship them; Windows does not, winflexbison3 provides
       # Compiling a MEX needs MATLAB on PATH (FindMatlab); a license is only
-      # needed to *run*, which we do not do here. Intel macOS pins R2025b (the
+      # needed to *run*, which this job never does. Intel macOS pins R2025b (the
       # last Intel-supported release); everything else takes the latest.
       - name: Set up MATLAB
         uses: matlab-actions/setup-matlab@v3
@@ -111,7 +111,7 @@ jobs:
 
       # bindings-matlab selects the MATLAB MEX backend (MATLAB present, no
       # mkoctfile). The mwrap gateway is checked in (bindings/matlab/generated/),
-      # so this just compiles it + links the C ABI — no mwrap, no bison/flex.
+      # so this just compiles it + links the C ABI, no mwrap, no bison/flex.
       # TREEWEAVE_ARCH is a conservative per-platform *baseline* (the preset's
       # x86-64-v3 default needs AVX2 and breaks on Apple silicon); TREEWEAVE_C_MULTIARCH=ON
       # then fans the C ABI out across the ISA ladder and dispatches at runtime,

@@ -1,6 +1,6 @@
 name: Build C-ABI tarballs
 
-# Reusable builder (workflow_call only — note the leading underscore in the
+# Reusable builder (workflow_call only, note the leading underscore in the
 # filename marking it internal). Produces relocatable C-ABI (`libtreeweave_c`)
 # tarballs for every supported OS/arch as run artifacts, at a static X.Y.Z. The
 # Release orchestrator (release.yml) calls this; it is never triggered on its own.
@@ -33,7 +33,7 @@ jobs:
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
     container: ${{ matrix.container }}
-    # Optional legs (matrix.optional) must never block the release — a failure
+    # Optional legs (matrix.optional) must never block the release: a failure
     # there is reported but does not fail the build-c-abi job.
     continue-on-error: ${{ matrix.optional == 'true' }}
     strategy:
@@ -208,7 +208,7 @@ jobs:
 
       # Arch-independent C++ headers bundle for the no-CMake "download &
       # -Iinclude" path (issue #20). The C++ API is header-only, so the same
-      # dist/include tree ships on every platform — build it ONCE, on the linux
+      # dist/include tree ships on every platform, build it ONCE, on the linux
       # x86_64 leg. release.yml's github-release job attaches artifacts/* via a
       # merge-multiple download, so this is picked up with no extra glue.
       #
