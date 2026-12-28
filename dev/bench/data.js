@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797863820772,
+  "lastUpdate": 1798473294335,
   "repoUrl": "https://github.com/DiamonDinoia/treeweave",
   "entries": {
     "canopy batch eval": [
@@ -4692,6 +4692,94 @@ window.BENCHMARK_DATA = {
             "value": 0.000325140888888889,
             "unit": "s/batch",
             "extra": "MdAPE=0.00695930178596917; batch=65536 pts/call"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Marco Barbone",
+            "username": "DiamonDinoia",
+            "email": "mbarbone@flatironinstitute.org"
+          },
+          "committer": {
+            "name": "Marco Barbone",
+            "username": "DiamonDinoia",
+            "email": "mbarbone@flatironinstitute.org"
+          },
+          "id": "c340b18ff6d514eddf5d11c3d91e8c341874bb7d",
+          "message": "ci: gate each ISA rung of the Linux multiarch jobs\n\nThe forced runs were diagnostic only (continue-on-error), so a wrong or\nfaulting rung stayed green. The Windows job already gates each rung.\n\nAssisted-by: Claude Opus 5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-26T19:17:32Z",
+          "url": "https://github.com/DiamonDinoia/treeweave/commit/c340b18ff6d514eddf5d11c3d91e8c341874bb7d"
+        },
+        "date": 1798473292944,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "eval/1d/runge/f64",
+            "value": 0.0006895805,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00799815818794261; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/1d/runge-deep/f64",
+            "value": 0.000642385,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.013537997430333; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/1d/runge-deep/f32",
+            "value": 0.000610720222222222,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.0075759547759788; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/2d/bump/f64",
+            "value": 0.000953305555555556,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00108126928202298; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/3d/smooth/f64",
+            "value": 0.00213818188888889,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00608393211199858; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/2d/bump-deep/f64",
+            "value": 0.00362693211111111,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.0464582527649104; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/3d/smooth-deep/f64",
+            "value": 0.00873915655555556,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00437174382410056; batch=65536 pts/call"
+          },
+          {
+            "name": "eval/2d->3d/vector/f64",
+            "value": 0.00130426922222222,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00060959930249668; batch=65536 pts/call"
+          },
+          {
+            "name": "eval-scalar/1d/runge/f64",
+            "value": 0.000260157666666667,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00273191266166278; batch=65536 pts/call"
+          },
+          {
+            "name": "eval-scalar/1d/runge-deep/f64",
+            "value": 0.000477746666666667,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00780264047833479; batch=65536 pts/call"
+          },
+          {
+            "name": "eval-scalar/1d/runge-deep/f32",
+            "value": 0.000419075444444444,
+            "unit": "s/batch",
+            "extra": "MdAPE=0.00451992538434414; batch=65536 pts/call"
           }
         ]
       }
