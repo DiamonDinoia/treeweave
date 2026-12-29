@@ -21,12 +21,10 @@ and in two framings:
 
 The bars are **horizontal** (languages on the y-axis): the language set grows
 downward as new wrappers are added, with no x-axis crowding. The x-axis is
-log-scaled, because throughput spans orders of magnitude across a CI matrix that
-spreads languages over different runners, but each *pair* of bars within one
-language is measured in the same process, so the within-language comparison is
-the meaningful one (absolute Mevals/s across languages is not). On the
-treeweave-vs-native charts the absolute metric is read off the axis, so each bar
-is labelled with the within-language **speedup** instead (native = 1× baseline,
+log-scaled, because throughput spans orders of magnitude. Every language runs
+on the same machine and calls the same build of treeweave; ``cpu.txt`` in
+``--results-dir`` names the CPU. On the treeweave-vs-native charts the absolute
+metric is read off the axis, so each bar is labelled with the within-language **speedup** instead (native = 1× baseline,
 treeweave = N×); the throughput chart also marks the 1 Meval/s line.
 
 The README embeds the three treeweave-vs-native throughput charts (single,
@@ -302,7 +300,7 @@ def chart_interp(records, mode: str, out: Path) -> None:
     print(f"  Wrote {out}")
 
 
-def summary_markdown(records) -> tuple[str, str]:
+def summary_markdown(records, cpu: str = "") -> tuple[str, str]:
     """(one-paragraph headline, results table) in GitHub markdown."""
     rows = interp_rows(records)
     if not rows:
@@ -380,7 +378,7 @@ def summary_markdown(records) -> tuple[str, str]:
             f"{span(baobzi['sorted_eval'])} on sorted batches, {span(baobzi['single_eval'])} one point at a time."
         )
     lines.append(
-        "The benchmark-showcase CI workflow writes these numbers; see [Benchmarks](#benchmarks)."
+        f"The benchmark-showcase CI workflow measures every language on one runner ({cpu or 'unknown CPU'}); see [Benchmarks](#benchmarks)."
     )
     return " ".join(lines), "\n".join(table)
 
@@ -699,7 +697,9 @@ def main() -> None:
     print(f"Loaded languages: {', '.join(sorted(records))}")
 
     build_all(records, output_dir)
-    summary, table = summary_markdown(records)
+    cpu_file = results_dir / "cpu.txt"
+    cpu = cpu_file.read_text().strip() if cpu_file.exists() else ""
+    summary, table = summary_markdown(records, cpu)
     (output_dir / "summary.md").write_text(summary + "\n\n" + table + "\n")
     if args.readme:
         require_all_interp(records)

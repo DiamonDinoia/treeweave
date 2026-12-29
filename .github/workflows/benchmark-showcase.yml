@@ -28,20 +28,20 @@ permissions:
   contents: read
 
 jobs:
+  # One runner and one build for every language: the runners have different CPUs,
+  # and the same code differs by up to 2x between them.
   bench:
-    name: Bench (${{ matrix.lang }})
+    name: Bench
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        lang: [c, cpp, fortran, python, julia, octave, js]
+    env:
+      BUILD: ${{ github.workspace }}/build/bench-languages
+      OUT: ${{ github.workspace }}/bench_results
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      # Every language builds libtreeweave_c, so all need a C/C++ toolchain.
       - name: Setup C++ toolchain
         uses: aminya/setup-cpp@v1.11.0
         with:
@@ -50,15 +50,16 @@ jobs:
           ninja: true
           cache-tools: true
 
-      # The C and C++ benches share one build, so both get every baseline:
-      # Boost.Math (chebyshev_transform needs FFTW), GSL and baobzi.
-      - name: Install interpolator baselines (C, C++)
-        if: matrix.lang == 'c' || matrix.lang == 'cpp'
+      # Boost.Math (chebyshev_transform needs FFTW), GSL and baobzi are the C and
+      # C++ baselines.
+      - name: Install gfortran, Octave, Boost, FFTW and GSL
+        run: sudo apt-get update && sudo apt-get install -y gfortran octave-dev libboost-dev libfftw3-dev libgsl-dev
+
+      - name: Install baobzi
         env:
           BAOBZI_SHA: bf0be03f0b997d35a1ea53315896b1e2f847ea02
         run: |
           set -euo pipefail
-          sudo apt-get update && sudo apt-get install -y libboost-dev libfftw3-dev libgsl-dev
           git init -q "$RUNNER_TEMP/baobzi"
           git -C "$RUNNER_TEMP/baobzi" fetch -q --depth 1 https://github.com/flatironinstitute/baobzi.git "$BAOBZI_SHA"
           git -C "$RUNNER_TEMP/baobzi" checkout -q FETCH_HEAD
@@ -66,121 +67,91 @@ jobs:
             -DBAOBZI_BUILD_TESTS=OFF -DBAOBZI_BUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/baobzi-install"
           cmake --build "$RUNNER_TEMP/baobzi/build" -j
           cmake --install "$RUNNER_TEMP/baobzi/build"
-          echo "BAOBZI_PREFIX=$RUNNER_TEMP/baobzi-install" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/baobzi-install/lib" >> "$GITHUB_ENV"
-
-      - name: Install gfortran
-        if: matrix.lang == 'fortran'
-        run: sudo apt-get update && sudo apt-get install -y gfortran
 
       - name: Set up Python
-        if: matrix.lang == 'python'
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install Python deps
-        if: matrix.lang == 'python'
         run: python -m pip install --upgrade pip numpy scipy "nanobind>=2.0,!=3.0.0"
 
       - name: Set up Julia
-        if: matrix.lang == 'julia'
         uses: julia-actions/setup-julia@v3
         with:
           version: '1'
 
-      - name: Install Octave
-        if: matrix.lang == 'octave'
-        run: sudo apt-get update && sudo apt-get install -y octave-dev
-
       # The JS showcase bar uses the NATIVE .node backend (comparable to the
       # other native-language bars); the WASM backend is exercised in js.yml.
       - name: Set up Node
-        if: matrix.lang == 'js'
         uses: actions/setup-node@v7
         with:
           node-version: '20'
 
-      - name: Build + run benchmark
-        env:
-          OUT: ${{ github.workspace }}/bench_results
+      - name: Build
+        id: build
         run: |
           set -euo pipefail
+          ( cd bindings/js && npm ci )
+          cmake --preset bench-languages -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/baobzi-install"
+          cmake --build "$BUILD" -j --target landau_bench treeweave_c_landau_bench treeweave_fortran_landau_bench \
+            _treeweave treeweave_c treeweave_mex_octave treeweave_node treeweave_js_ts
           mkdir -p "$OUT"
-          yaml="$OUT/${{ matrix.lang }}.yaml"
-          case "${{ matrix.lang }}" in
-            c)
-              cmake --preset bench -DTREEWEAVE_BENCH_BASELINES=ON -DCMAKE_PREFIX_PATH="$BAOBZI_PREFIX" && cmake --build build/bench -j
-              bin=$(find build/bench -type f -name treeweave_c_landau_bench -perm -u+x | head -1)
-              [[ -n "$bin" ]] || { echo "::error::C bench binary not found under build/bench"; exit 1; }
-              TREEWEAVE_BENCH_YAML="$yaml" "$bin"
-              ;;
-            cpp)
-              cmake --preset bench -DTREEWEAVE_BENCH_BASELINES=ON -DCMAKE_PREFIX_PATH="$BAOBZI_PREFIX" && cmake --build build/bench -j
-              bin=$(find build/bench -type f -name landau_bench -perm -u+x | head -1)
-              [[ -n "$bin" ]] || { echo "::error::C++ bench binary not found under build/bench"; exit 1; }
-              TREEWEAVE_BENCH_YAML="$yaml" "$bin"
-              ;;
-            fortran)
-              cmake --preset bindings-fortran && cmake --build build/bindings-fortran -j
-              bin=$(find build/bindings-fortran -type f -name '*landau_bench*' -perm -u+x | head -1)
-              [[ -n "$bin" ]] || { echo "::error::Fortran bench binary not found under build/bindings-fortran"; exit 1; }
-              TREEWEAVE_BENCH_YAML="$yaml" "$bin"
-              ;;
-            python)
-              cmake --preset bindings-python && cmake --build build/bindings-python -j
-              PYTHONPATH=build/bindings-python/python-pkg \
-                TREEWEAVE_BENCH_YAML="$yaml" \
-                python bindings/python/benchmarks/landau_bench.py
-              ;;
-            julia)
-              cmake --preset bindings-julia
-              cmake --build build/bindings-julia -j --target treeweave_c
-              # libtreeweave_c.so is the VERSIONED build's unversioned symlink
-              # (-> .so.0 -> .so.0.0.0), so `-type f` (regular files only) skips
-              # it. Match by name without -type f; dlopen follows the symlink.
-              lib=$(find build/bindings-julia -name 'libtreeweave_c.so' | head -1)
-              [[ -n "$lib" ]] || { echo "::error::libtreeweave_c.so not found under build/bindings-julia"; exit 1; }
-              # Export before instantiate: Pkg.instantiate() precompiles the project,
-              # and Treeweave bakes the resolved lib path into a `const` at precompile
-              # time. Without the env set then, it freezes the bare soname and the
-              # later run fails to dlopen. Set it for both invocations.
-              export LIBTREEWEAVE_C="$PWD/$lib"
-              julia --project=bindings/julia/Treeweave -e 'using Pkg; Pkg.instantiate()'
-              # FastChebInterp and Interpolations are the bench's baselines, not
-              # Treeweave dependencies: they live in their own environment,
-              # stacked after the project on the load path.
-              julia --project="$RUNNER_TEMP/jlbench" -e 'using Pkg; Pkg.add([PackageSpec(name="FastChebInterp", version="1.3.1"), PackageSpec(name="Interpolations", version="0.16.3")])'
-              JULIA_LOAD_PATH="@:$RUNNER_TEMP/jlbench:@stdlib" TREEWEAVE_BENCH_YAML="$yaml" \
-                julia --project=bindings/julia/Treeweave bindings/julia/Treeweave/benchmarks/landau_bench.jl
-              ;;
-            octave)
-              cmake --preset bindings-octave && cmake --build build/bindings-octave -j
-              # The generated tw_*.m stubs + treeweave_mex live in the build tree.
-              # Octave's run() cd's into the script's dir, which drops any
-              # RELATIVE path from the load path mid-run (so tw_fit goes
-              # undefined). Use ABSOLUTE paths for both addpath and the script,
-              # mirroring the working matlab_treeweave ctest.
-              tw_fit_m=$(find build/bindings-octave -name 'tw_fit.m' | head -1)
-              [[ -n "$tw_fit_m" ]] || { echo "::error::tw_fit.m not found under build/bindings-octave"; exit 1; }
-              mexdir=$(cd "$(dirname "$tw_fit_m")" && pwd)
-              TREEWEAVE_BENCH_YAML="$yaml" \
-                octave --no-gui --quiet --eval "addpath('$PWD/bindings/matlab'); addpath('$mexdir'); run('$PWD/bindings/matlab/benchmarks/landau_bench.m')"
-              ;;
-            js)
-              ( cd bindings/js && npm ci )
-              cmake --preset bindings-js
-              cmake --build build/bindings-js -j --target treeweave_node treeweave_js_ts
-              TREEWEAVE_BENCH_YAML="$yaml" node bindings/js/benchmarks/landau_bench.mjs
-              ;;
-          esac
-          echo "--- $yaml ---"; cat "$yaml"
+          lscpu | sed -n 's/^Model name: *//p' | tee "$OUT/cpu.txt"
 
-      - name: Upload result
+      # A failed language does not stop the others.
+      - name: C
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: LD_LIBRARY_PATH="$RUNNER_TEMP/baobzi-install/lib" TREEWEAVE_BENCH_YAML="$OUT/c.yaml" "$BUILD/treeweave_c_landau_bench"
+
+      - name: C++
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: TREEWEAVE_BENCH_YAML="$OUT/cpp.yaml" "$BUILD/landau_bench"
+
+      - name: Fortran
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: TREEWEAVE_BENCH_YAML="$OUT/fortran.yaml" "$BUILD/bindings/fortran/treeweave_fortran_landau_bench"
+
+      - name: Python
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: PYTHONPATH="$BUILD/python-pkg" TREEWEAVE_BENCH_YAML="$OUT/python.yaml" python bindings/python/benchmarks/landau_bench.py
+
+      - name: Julia
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          # Export before instantiate: Pkg.instantiate() precompiles the project,
+          # and Treeweave bakes the resolved lib path into a `const` at precompile
+          # time. Without the env set then, it freezes the bare soname and the
+          # later run fails to dlopen. Set it for both invocations.
+          export LIBTREEWEAVE_C="$BUILD/libtreeweave_c.so"
+          julia --project=bindings/julia/Treeweave -e 'using Pkg; Pkg.instantiate()'
+          # FastChebInterp and Interpolations are the bench's baselines, not
+          # Treeweave dependencies: they live in their own environment,
+          # stacked after the project on the load path.
+          julia --project="$RUNNER_TEMP/jlbench" -e 'using Pkg; Pkg.add([PackageSpec(name="FastChebInterp", version="1.3.1"), PackageSpec(name="Interpolations", version="0.16.3")])'
+          JULIA_LOAD_PATH="@:$RUNNER_TEMP/jlbench:@stdlib" TREEWEAVE_BENCH_YAML="$OUT/julia.yaml" \
+            julia --project=bindings/julia/Treeweave bindings/julia/Treeweave/benchmarks/landau_bench.jl
+
+      # Octave's run() cd's into the script's dir, which drops any RELATIVE path
+      # from the load path mid-run (so tw_fit goes undefined). Use ABSOLUTE paths
+      # for both addpath and the script, mirroring the matlab_treeweave ctest.
+      - name: Octave
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          TREEWEAVE_BENCH_YAML="$OUT/octave.yaml" octave --no-gui --quiet --eval \
+            "addpath('$PWD/bindings/matlab'); addpath('$BUILD/bindings/matlab/generated'); run('$PWD/bindings/matlab/benchmarks/landau_bench.m')"
+
+      - name: JS
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: TREEWEAVE_BENCH_YAML="$OUT/js.yaml" node bindings/js/benchmarks/landau_bench.mjs
+
+      - name: Upload results
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: bench-${{ matrix.lang }}
-          path: bench_results/*.yaml
+          name: bench-results
+          path: bench_results
           if-no-files-found: error
 
   aggregate:
@@ -203,12 +174,11 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Download all bench artifacts
+      - name: Download the bench results
         uses: actions/download-artifact@v8
         with:
-          pattern: bench-*
+          name: bench-results
           path: bench_results
-          merge-multiple: true
 
       - name: Install plot deps
         run: python -m pip install --upgrade matplotlib numpy pyyaml
@@ -239,7 +209,7 @@ jobs:
           git commit -q -m "Update benchmark charts ($(date -u +%Y-%m-%dT%H:%M:%SZ)) [skip ci]"
           git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}" benchmark-results
 
-      # The README summary needs every language: a failed bench job leaves it
+      # The README summary needs every language: a failed one leaves it
       # unchanged. A dispatch from a tag has no branch to write to.
       - name: Commit the README summary
         if: needs.bench.result == 'success' && (github.event_name != 'workflow_dispatch' || github.ref_type == 'branch')

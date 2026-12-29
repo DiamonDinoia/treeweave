@@ -259,6 +259,21 @@
       }
     },
     {
+      "name": "bench-languages",
+      "displayName": "Landau benchmark in every language (-march=native)",
+      "description": "The build of benchmark-showcase.yml: every language calls the same code. Needs the tools of every binding, plus Boost, FFTW, GSL and baobzi for the C and C++ baselines.",
+      "inherits": "bindings-base",
+      "cacheVariables": {
+        "TREEWEAVE_BUILD_BENCHMARKS": { "type": "BOOL", "value": "ON" },
+        "TREEWEAVE_BENCH_BASELINES": { "type": "BOOL", "value": "ON" },
+        "TREEWEAVE_BUILD_FORTRAN": { "type": "BOOL", "value": "ON" },
+        "TREEWEAVE_BUILD_PYTHON": { "type": "BOOL", "value": "ON" },
+        "TREEWEAVE_BUILD_JULIA": { "type": "BOOL", "value": "ON" },
+        "TREEWEAVE_BUILD_MATLAB": { "type": "BOOL", "value": "ON" },
+        "TREEWEAVE_BUILD_JS": { "type": "BOOL", "value": "ON" }
+      }
+    },
+    {
       "name": "bindings-js-wasm",
       "displayName": "JS/TS binding (Emscripten WASM)",
       "description": "Builds the same C ABI to a WASM module for the browser backend. Needs the Emscripten SDK on PATH with EMSDK set (e.g. via mymindstorm/setup-emsdk); the toolchain file is resolved from $EMSDK. TREEWEAVE_ARCH is cleared because emcc rejects -march (the toolchain enables -msimd128 instead). Build the treeweave_wasm + treeweave_js_ts targets (not ALL, because the SHARED treeweave_c isn't meaningful under emcc). IPO returns to OFF here: emcc pays the link-time cost and gains no eval throughput.",
