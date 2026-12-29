@@ -35,8 +35,18 @@ namespace {
 
 using clock_type = std::chrono::steady_clock;
 
-auto elapsed_s(clock_type::time_point t0) -> double {
-    return std::chrono::duration<double>(clock_type::now() - t0).count();
+// Seconds of the fastest of kPasses passes: the pass that other load on the
+// machine disturbed least. Every language of the family uses this protocol.
+constexpr int kPasses = 10;
+
+auto best_s(const auto &pass) -> double {
+    double best = std::numeric_limits<double>::infinity();
+    for (int p = 0; p < kPasses; ++p) {
+        const auto t0 = clock_type::now();
+        pass();
+        best = std::min(best, std::chrono::duration<double>(clock_type::now() - t0).count());
+    }
+    return best;
 }
 
 // Fair baseline: direct numerical quadrature of the classic Landau density
@@ -46,13 +56,14 @@ auto elapsed_s(clock_type::time_point t0) -> double {
 // doubly-exponentially at both ends, so kU0..kU1 covers it for every x in
 // [kA, kB], and the x-free factor is tabulated once. No adaptive branch, so
 // the same smooth sum is both the timed native rate and the fit target.
+// 20 times more nodes change the values by less than 1e-12 of the peak.
 constexpr double      kTol    = 1e-10;
 constexpr double      kA      = -2.5;
 constexpr double      kB      = 60.0;
 constexpr double      kU0     = -22.0;
 constexpr double      kU1     = 8.0;
-constexpr double      kH      = 0.002;
-constexpr std::size_t kPanels = 15'000;
+constexpr double      kH      = 0.04;
+constexpr std::size_t kPanels = 750;
 constexpr double      kNaN    = std::numeric_limits<double>::quiet_NaN();
 
 struct QuadNode {
@@ -120,12 +131,11 @@ auto time_scalar_api(const auto &f, const std::vector<double> &xs, const std::ve
                      std::size_t n_scalar) -> std::array<double, 3> {
     volatile double sink = 0.0;
     const auto      rate = [&](const std::vector<double> &pts, std::size_t count) {
-        for (std::size_t i = 0; i < count; ++i)
-            sink = sink + f(pts[i]); // warm-up (untimed)
-        const auto t0 = clock_type::now();
-        for (std::size_t i = 0; i < count; ++i)
-            sink = sink + f(pts[i]);
-        return static_cast<double>(count) / (elapsed_s(t0) * 1e6);
+        const double s = best_s([&] {
+            for (std::size_t i = 0; i < count; ++i)
+                sink = sink + f(pts[i]);
+        });
+        return static_cast<double>(count) / (s * 1e6);
     };
     return {rate(xs, n_scalar), rate(xs, xs.size()), rate(xs_sorted, xs_sorted.size())};
 }
@@ -175,37 +185,29 @@ int main() {
     volatile double     sink = 0.0; // anti-DCE sink for every timed loop
     std::vector<double> out(n);
 
-    for (std::size_t i = 0; i < n_native; ++i)
-        sink = sink + landau_naive(xs[i]); // warm-up (untimed)
-    auto t0 = clock_type::now();
-    for (std::size_t i = 0; i < n_native; ++i)
-        sink = sink + landau_naive(xs[i]);
-    const double nat_s    = elapsed_s(t0);
+    const double nat_s    = best_s([&] {
+        for (std::size_t i = 0; i < n_native; ++i)
+            sink = sink + landau_naive(xs[i]);
+    });
     const double nat_rate = n_native / (nat_s * 1e6); // Mevals/s, all modes
 
-    for (std::size_t i = 0; i < n_scalar; ++i)
-        sink = sink + fn(xs[i]); // warm-up (untimed)
-    t0 = clock_type::now();
-    for (std::size_t i = 0; i < n_scalar; ++i)
-        sink = sink + fn(xs[i]);
-    const double tw_single_s = elapsed_s(t0);
+    const double tw_single_s = best_s([&] {
+        for (std::size_t i = 0; i < n_scalar; ++i)
+            sink = sink + fn(xs[i]);
+    });
 
-    fn(xs.data(), out.data(), n); // warm-up (untimed)
-    sink = out[0];
-    t0   = clock_type::now();
-    fn(xs.data(), out.data(), n);
-    const double tw_multi_s = elapsed_s(t0);
-    sink                    = out[0];
+    const double tw_multi_s = best_s([&] {
+        fn(xs.data(), out.data(), n);
+        sink = out[0];
+    });
 
     std::vector<double> xs_sorted(xs);
     std::sort(xs_sorted.begin(), xs_sorted.end());
 
-    fn.sorted(xs_sorted.data(), out.data(), n); // warm-up (untimed)
-    sink = out[0];
-    t0   = clock_type::now();
-    fn.sorted(xs_sorted.data(), out.data(), n);
-    const double tw_sorted_s = elapsed_s(t0);
-    sink                     = out[0];
+    const double tw_sorted_s = best_s([&] {
+        fn.sorted(xs_sorted.data(), out.data(), n);
+        sink = out[0];
+    });
 
     std::vector<Baseline> baselines;
 #ifdef TREEWEAVE_BENCH_BASELINES

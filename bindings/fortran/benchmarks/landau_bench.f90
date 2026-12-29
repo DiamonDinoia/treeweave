@@ -11,29 +11,40 @@ module landau_bench_kernels
     ! (CERNLIB DENLAN / TMath::Landau convention). The substitution t = exp(u)
     ! turns the integral into one fixed trapezoid grid in u on [-22, 8], where
     ! the integrand decays doubly-exponentially at both ends for every x in
-    ! [a, b]. No adaptive branch, so the same smooth sum is both the timed
-    ! native rate and the fit target.
+    ! [a, b], and the x-free factors are tabulated once. No adaptive branch, so
+    ! the same smooth sum is both the timed native rate and the fit target.
     real(c_double), parameter :: landau_u0    = -22.0_c_double
-    real(c_double), parameter :: landau_h     = 0.002_c_double
-    integer,        parameter :: landau_nodes = 15001
+    real(c_double), parameter :: landau_h     = 0.04_c_double
+    integer,        parameter :: landau_nodes = 751
     real(c_double), parameter :: landau_pi    = acos(-1.0_c_double)
+    real(c_double)            :: node_t(landau_nodes)    ! exp(u)
+    real(c_double)            :: node_amp(landau_nodes)  ! -t * u: the x-free part of the exponent
+    real(c_double)            :: node_w(landau_nodes)    ! trapezoid weight * t * sin(pi * t)
 contains
-    ! phi(x) = (h/pi) * sum w * exp(-t*u - x*t) * sin(pi*t) * t over the fixed
-    ! trapezoid in u = ln t (w = 0.5 on the two end nodes). Used both as the
-    ! treeweave fit callback and as the native baseline (apples-to-apples).
+    subroutine build_nodes()
+        real(c_double) :: u
+        integer        :: i
+        do i = 1, landau_nodes
+            u           = landau_u0 + landau_h * real(i - 1, c_double)
+            node_t(i)   = exp(u)
+            node_amp(i) = -node_t(i) * u
+            node_w(i)   = landau_h * node_t(i) * sin(landau_pi * node_t(i))
+        end do
+        node_w(1)            = 0.5_c_double * node_w(1)
+        node_w(landau_nodes) = 0.5_c_double * node_w(landau_nodes)
+    end subroutine build_nodes
+
+    ! phi(x) = (1/pi) * sum w * exp(amp - x*t). Used both as the treeweave fit
+    ! callback and as the native baseline (apples-to-apples).
     function landau_naive(x) result(acc)
         real(c_double), intent(in) :: x
-        real(c_double)             :: acc, u, t, w
+        real(c_double)             :: acc
         integer                    :: i
         acc = 0.0_c_double
-        do i = 0, landau_nodes - 1
-            u = landau_u0 + landau_h * real(i, c_double)
-            t = exp(u)
-            w = 1.0_c_double
-            if (i == 0 .or. i == landau_nodes - 1) w = 0.5_c_double
-            acc = acc + w * exp(-t * u - x * t) * sin(landau_pi * t) * t
+        do i = 1, landau_nodes
+            acc = acc + node_w(i) * exp(node_amp(i) - x * node_t(i))
         end do
-        acc = acc * (landau_h / landau_pi)
+        acc = acc / landau_pi
     end function landau_naive
 
     subroutine kernel_landau(x, y, context) bind(C)
@@ -98,6 +109,7 @@ program landau_bench
     integer, parameter          :: n = 1000000        ! batch / sorted points
     integer, parameter          :: n_scalar = 100000  ! scalar-API points
     integer, parameter          :: n_native = 256     ! brute-force sample (quadrature each)
+    integer, parameter          :: n_passes = 10      ! each rate is that of the fastest pass
     integer, parameter          :: n_rand = 4096      ! random part of the accuracy set
     integer, parameter          :: n_lr = 93          ! L/R offsets per endpoint
     integer, parameter          :: n_pk = 3001        ! peak-window points
@@ -109,11 +121,12 @@ program landau_bench
     real(c_double)              :: max_abs, max_ref, relmax
     real(c_double)              :: nat_s, nat_rate
     real(c_double)              :: tw_single_s, tw_multi_s, tw_sorted_s
+    integer(c_int64_t)          :: nat_c, single_c, multi_c, sorted_c   ! ticks of the fastest pass
     real(c_double)              :: tw_single, tw_multi, tw_sorted
     real(c_double)              :: pos_inf
     real(c_double), volatile    :: sink          ! defeats dead-code elimination
     integer(c_int64_t)          :: c0, c1, rate
-    integer                     :: i, u, ios, yaml_len
+    integer                     :: i, p, u, ios, yaml_len
     character(len=4096)         :: yaml_path
 
     a(1) = -2.5_c_double
@@ -121,6 +134,7 @@ program landau_bench
     tol  = 1.0e-10_c_double
 
     pos_inf = ieee_value(1.0_c_double, ieee_positive_inf)
+    call build_nodes()
 
     ! c_null_ptr opts => defaults, whose tol_kind is RELATIVE_MAX (the right
     ! measure for this positive, smooth density).
@@ -177,46 +191,52 @@ program landau_bench
 
     ! --- native rate: direct quadrature over the small sample (mode-independent).
     ! Measured once and reused as the baseline in all three eval modes.
-    do i = 1, n_native
-        sink = sink + landau_naive(xs(i))            ! warm-up (untimed)
+    nat_c = huge(nat_c)
+    do p = 1, n_passes
+        call system_clock(c0)
+        do i = 1, n_native
+            sink = sink + landau_naive(xs(i))
+        end do
+        call system_clock(c1)
+        nat_c = min(nat_c, c1 - c0)
     end do
-    call system_clock(c0)
-    do i = 1, n_native
-        sink = sink + landau_naive(xs(i))
-    end do
-    call system_clock(c1)
-    nat_s    = real(c1 - c0, c_double) / real(rate, c_double)
+    nat_s    = real(nat_c, c_double) / real(rate, c_double)
     nat_rate = real(n_native, c_double) / (nat_s * 1.0e6_c_double)   ! Mevals/s, all modes
 
-    do i = 1, n_scalar
-        sink = sink + treeweave_eval_1d(fn, xs(i))    ! warm-up (untimed)
+    single_c = huge(single_c)
+    do p = 1, n_passes
+        call system_clock(c0)
+        do i = 1, n_scalar
+            sink = sink + treeweave_eval_1d(fn, xs(i))
+        end do
+        call system_clock(c1)
+        single_c = min(single_c, c1 - c0)
     end do
-    call system_clock(c0)
-    do i = 1, n_scalar
-        sink = sink + treeweave_eval_1d(fn, xs(i))
-    end do
-    call system_clock(c1)
-    tw_single_s = real(c1 - c0, c_double) / real(rate, c_double)
+    tw_single_s = real(single_c, c_double) / real(rate, c_double)
 
-    call treeweave_batch(fn, xs, res, int(n, c_size_t))   ! warm-up (untimed)
-    sink = res(1)
-    call system_clock(c0)
-    call treeweave_batch(fn, xs, res, int(n, c_size_t))
-    call system_clock(c1)
-    tw_multi_s = real(c1 - c0, c_double) / real(rate, c_double)
-    sink = res(1)
+    multi_c = huge(multi_c)
+    do p = 1, n_passes
+        call system_clock(c0)
+        call treeweave_batch(fn, xs, res, int(n, c_size_t))
+        call system_clock(c1)
+        multi_c = min(multi_c, c1 - c0)
+        sink = res(1)
+    end do
+    tw_multi_s = real(multi_c, c_double) / real(rate, c_double)
 
     ! --- sorted-eval: the 1-D ascending fast path --------------------------
     ! Sort once, untimed.
     xs_sorted = xs
     call quicksort(xs_sorted, 1, n)
-    call treeweave_sorted(fn, xs_sorted, res, int(n, c_size_t))   ! warm-up (untimed)
-    sink = res(1)
-    call system_clock(c0)
-    call treeweave_sorted(fn, xs_sorted, res, int(n, c_size_t))
-    call system_clock(c1)
-    tw_sorted_s = real(c1 - c0, c_double) / real(rate, c_double)
-    sink = res(1)
+    sorted_c = huge(sorted_c)
+    do p = 1, n_passes
+        call system_clock(c0)
+        call treeweave_sorted(fn, xs_sorted, res, int(n, c_size_t))
+        call system_clock(c1)
+        sorted_c = min(sorted_c, c1 - c0)
+        sink = res(1)
+    end do
+    tw_sorted_s = real(sorted_c, c_double) / real(rate, c_double)
 
     tw_single = real(n_scalar, c_double) / (tw_single_s * 1.0e6_c_double)
     tw_multi  = real(n, c_double) / (tw_multi_s * 1.0e6_c_double)

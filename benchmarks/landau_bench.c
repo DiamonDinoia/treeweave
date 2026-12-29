@@ -28,8 +28,8 @@
  * fit target. Matches landau_bench.cpp in this directory node for node. */
 #define LANDAU_U0 (-22.0)
 #define LANDAU_U1 8.0
-#define LANDAU_H 0.002
-#define LANDAU_PANELS 15000
+#define LANDAU_H 0.04
+#define LANDAU_PANELS 750
 #define LANDAU_PI 3.14159265358979323846
 
 typedef struct {
@@ -63,6 +63,9 @@ static void kernel(const double *x, double *y, void *context) {
     (void)context;
     y[0] = landau_naive(x[0]);
 }
+
+/* Each rate is that of the fastest of N_PASSES passes, as in landau_bench.cpp. */
+enum { N_PASSES = 10 };
 
 /* Seconds from an arbitrary epoch. CLOCK_MONOTONIC where available (POSIX),
  * else C11 timespec_get() (MSVC has no clock_gettime). */
@@ -157,20 +160,25 @@ static void baobzi_target(const double *x, double *y, const void *data) {
 /* Mevals/s of the scalar call over pts[0..n). */
 static double scalar_rate(eval_1d_t f, const void *obj, const double *pts, size_t n) {
     volatile double sink = 0.0;
-    for (size_t i = 0; i < n; ++i)
-        sink = sink + f(obj, pts[i]); /* warm-up (untimed) */
-    const double t0 = now_s();
-    for (size_t i = 0; i < n; ++i)
-        sink = sink + f(obj, pts[i]);
-    return (double)n / ((now_s() - t0) * 1e6);
+    double          best = INFINITY;
+    for (int p = 0; p < N_PASSES; ++p) {
+        const double t0 = now_s();
+        for (size_t i = 0; i < n; ++i)
+            sink = sink + f(obj, pts[i]);
+        best = fmin(best, now_s() - t0);
+    }
+    return (double)n / (best * 1e6);
 }
 
 /* Mevals/s of baobzi's batch call over pts[0..n). */
 static double baobzi_multi_rate(baobzi_t f, const double *pts, double *out, size_t n) {
-    baobzi_eval_multi(f, pts, out, (int)n); /* warm-up (untimed) */
-    const double t0 = now_s();
-    baobzi_eval_multi(f, pts, out, (int)n);
-    return (double)n / ((now_s() - t0) * 1e6);
+    double best = INFINITY;
+    for (int p = 0; p < N_PASSES; ++p) {
+        const double t0 = now_s();
+        baobzi_eval_multi(f, pts, out, (int)n);
+        best = fmin(best, now_s() - t0);
+    }
+    return (double)n / (best * 1e6);
 }
 #endif
 
@@ -231,42 +239,38 @@ int main(void) {
     const double max_rel = tw_err[1];
 
     volatile double sink = 0.0; /* anti-DCE sink for every timed loop */
-    double          t0, t1;
+    double          nat_s = INFINITY, tw_single_s = INFINITY, tw_multi_s = INFINITY, tw_sorted_s = INFINITY;
 
-    for (size_t i = 0; i < n_native; ++i)
-        sink = sink + landau_naive(xs[i]); /* warm-up (untimed) */
-    t0 = now_s();
-    for (size_t i = 0; i < n_native; ++i)
-        sink = sink + landau_naive(xs[i]);
-    t1                    = now_s();
-    const double nat_s    = t1 - t0;
+    for (int p = 0; p < N_PASSES; ++p) {
+        const double t0 = now_s();
+        for (size_t i = 0; i < n_native; ++i)
+            sink = sink + landau_naive(xs[i]);
+        nat_s = fmin(nat_s, now_s() - t0);
+    }
     const double nat_rate = (double)n_native / (nat_s * 1e6); /* Mevals/s, all modes */
 
-    for (size_t i = 0; i < n_scalar; ++i)
-        sink = sink + treeweave_eval_1d(fn, xs[i]); /* warm-up (untimed) */
-    t0 = now_s();
-    for (size_t i = 0; i < n_scalar; ++i)
-        sink = sink + treeweave_eval_1d(fn, xs[i]);
-    t1                       = now_s();
-    const double tw_single_s = t1 - t0;
+    for (int p = 0; p < N_PASSES; ++p) {
+        const double t0 = now_s();
+        for (size_t i = 0; i < n_scalar; ++i)
+            sink = sink + treeweave_eval_1d(fn, xs[i]);
+        tw_single_s = fmin(tw_single_s, now_s() - t0);
+    }
 
-    treeweave_batch(fn, xs, out, n); /* warm-up (untimed) */
-    sink = out[0];
-    t0   = now_s();
-    treeweave_batch(fn, xs, out, n);
-    t1                      = now_s();
-    const double tw_multi_s = t1 - t0;
-    sink                    = out[0];
+    for (int p = 0; p < N_PASSES; ++p) {
+        const double t0 = now_s();
+        treeweave_batch(fn, xs, out, n);
+        tw_multi_s = fmin(tw_multi_s, now_s() - t0);
+        sink       = out[0];
+    }
 
     memcpy(xs_sorted, xs, n * sizeof(double));
     qsort(xs_sorted, n, sizeof(double), cmp_double); /* untimed */
-    treeweave_sorted(fn, xs_sorted, out, n);         /* warm-up (untimed) */
-    sink = out[0];
-    t0   = now_s();
-    treeweave_sorted(fn, xs_sorted, out, n);
-    t1                       = now_s();
-    const double tw_sorted_s = t1 - t0;
-    sink                     = out[0];
+    for (int p = 0; p < N_PASSES; ++p) {
+        const double t0 = now_s();
+        treeweave_sorted(fn, xs_sorted, out, n);
+        tw_sorted_s = fmin(tw_sorted_s, now_s() - t0);
+        sink        = out[0];
+    }
 
 #ifdef TREEWEAVE_BENCH_BASELINES
     baseline_t baselines[5];

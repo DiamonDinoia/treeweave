@@ -1,7 +1,7 @@
 # landau_bench.jl: treeweave vs a fair brute-force Landau density eval.
 # See benchmarks/landau_bench.cpp for the rationale. phi(x) is the classic
-# Landau density as a fixed trapezoid in u = ln t on [-22, 8] with 15001
-# nodes (h = 0.002); smooth on [-2.5, 60]: fit once.
+# Landau density as a fixed trapezoid in u = ln t on [-22, 8] with 751
+# nodes (h = 0.04); smooth on [-2.5, 60]: fit once.
 # Times single/multi/sorted; the native rate is sampled over n_native and reused.
 # TREEWEAVE_BENCH_YAML=path emits YAML.
 using Treeweave
@@ -19,8 +19,8 @@ const LANDAU_A      = -2.5
 const LANDAU_B      = 60.0
 const LANDAU_U0     = -22.0
 const LANDAU_U1     = 8.0
-const LANDAU_H      = 0.002
-const LANDAU_PANELS = 15000
+const LANDAU_H      = 0.04
+const LANDAU_PANELS = 750
 
 # Precomputed trapezoid nodes: t = exp(u), amp = -t*u, w = hw*t*sin(pi*t),
 # with weight 0.5*H on the two end nodes.
@@ -72,7 +72,7 @@ println(fn)
 
 n        = 1_000_000   # batch / sorted points
 n_scalar = 100_000     # scalar-API points
-n_native = 256         # brute-force sample (15001 nodes each)
+n_native = 256         # brute-force sample (751 nodes each)
 xs        = a .+ (b - a) .* rand(n)
 xs_sorted = sort(xs)
 
@@ -80,27 +80,22 @@ xs_native = xs[1:n_native]
 
 mevals(count, seconds) = count / (seconds * 1e6)
 
-scalar_sum(landau_naive, xs_native)                            # warm-up (compile)
-t0 = time_ns(); s_nat = scalar_sum(landau_naive, xs_native); t1 = time_ns()
-nat_s    = (t1 - t0) / 1e9
-nat_rate = mevals(n_native, nat_s)                             # Mevals/s, all modes
-@assert isfinite(s_nat)
+# Seconds of the fastest of 10 passes, the protocol of benchmarks/landau_bench.cpp.
+# The first pass also compiles.
+best_s(pass) = minimum(@elapsed(pass()) for _ in 1:10)
+
+const sink = Ref(0.0)  # keeps the scalar sums alive
+nat_rate = mevals(n_native, best_s(() -> sink[] += scalar_sum(landau_naive, xs_native)))  # Mevals/s, all modes
 
 xs_scalar = xs[1:n_scalar]
-scalar_sum(fn, xs_scalar)                                      # warm-up (compile)
-t0 = time_ns(); s_tw = scalar_sum(fn, xs_scalar); t1 = time_ns()
-tw_single_s = (t1 - t0) / 1e9
-@assert isfinite(s_tw)
+tw_single_s = best_s(() -> sink[] += scalar_sum(fn, xs_scalar))
+@assert isfinite(sink[])
 
 tw_buf = similar(xs)
-fn(xs; out=tw_buf)                                             # warm-up
-t0 = time_ns(); fn(xs; out=tw_buf); t1 = time_ns()
-tw_multi_s = (t1 - t0) / 1e9
+tw_multi_s = best_s(() -> fn(xs; out=tw_buf))
 @assert isfinite(sum(tw_buf))
 
-fn(xs_sorted; sorted=true, out=tw_buf)                         # warm-up
-t0 = time_ns(); fn(xs_sorted; sorted=true, out=tw_buf); t1 = time_ns()
-tw_sorted_s = (t1 - t0) / 1e9
+tw_sorted_s = best_s(() -> fn(xs_sorted; sorted=true, out=tw_buf))
 @assert isfinite(sum(tw_buf))
 
 # Accuracy of every method, treeweave included, on one check sample. The
@@ -130,16 +125,12 @@ tw_conv = tw_relmax <= tol
 
 # single: the scalar call per point; multi/sorted: one broadcast over the batch.
 function time_scalar_api(p)
-    scalar_sum(p, xs_scalar)                                   # warm-up (compile)
-    t0 = time_ns(); s = scalar_sum(p, xs_scalar); t1 = time_ns()
-    @assert isfinite(s)
-    rates = [mevals(n_scalar, (t1 - t0) / 1e9)]
+    rates = [mevals(n_scalar, best_s(() -> sink[] += scalar_sum(p, xs_scalar)))]
+    @assert isfinite(sink[])
     buf = similar(xs)
     for pts in (xs, xs_sorted)
-        buf .= p.(pts)                                         # warm-up
-        t0 = time_ns(); buf .= p.(pts); t1 = time_ns()
+        push!(rates, mevals(n, best_s(() -> buf .= p.(pts))))
         @assert isfinite(sum(buf))
-        push!(rates, mevals(n, (t1 - t0) / 1e9))
     end
     return rates
 end

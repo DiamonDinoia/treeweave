@@ -2,7 +2,7 @@
 
 See benchmarks/landau_bench.cpp for the rationale. phi(x) is the classic Landau
 density p(x) = (1/pi) int_0^inf exp(-t ln t - x t) sin(pi t) dt, fixed by a
-15001-node trapezoid in u = ln t on [-22, 8] and smooth on [-2.5, 60]: fit once,
+751-node trapezoid in u = ln t on [-22, 8] and smooth on [-2.5, 60]: fit once,
 eval the interpolant. Times single/multi/sorted; the native rate is sampled over
 n_native and reused. The interpolator baselines are numpy Chebyshev,
 numpy.interp (a linear lookup table) and SciPy splines, plus SciPy's own
@@ -11,7 +11,7 @@ TREEWEAVE_BENCH_YAML=path emits YAML.
 """
 
 import os
-import time
+import timeit
 
 import numpy as np
 from scipy.interpolate import CubicSpline, make_interp_spline
@@ -35,30 +35,29 @@ a, b = -2.5, 60.0
 # same smooth sum is both the timed native rate and the fit target.
 U0 = -22.0
 U1 = 8.0
-H = 0.002
-PANELS = 15_000
+H = 0.04
+PANELS = 750
 
-# Precompute the 15001 quadrature nodes once; only the x-dependent exponent is
+# Precompute the 751 quadrature nodes once; only the x-dependent exponent is
 # recomputed per call.
-_U = U0 + H * np.arange(0, PANELS + 1)  # 15001 nodes
+_U = U0 + H * np.arange(0, PANELS + 1)  # 751 nodes
 _T = np.exp(_U)
 _HW = np.full(PANELS + 1, H)
 _HW[0] = _HW[-1] = 0.5 * H
 _W = _HW * _T * np.sin(np.pi * _T)  # trapezoid weight * t * sin(pi t)
 _AMP = -_T * _U  # x-free part of the exponent
 
-# The vectorized fit call forms a (chunk x 15001) float64 matrix; keep that
-# array under 64 MB = 64e6 bytes -> < 8e6 elements -> chunk < 534. 512 is safe.
+# landau_smooth forms a (chunk x 751) float64 matrix: 3 MB.
 _CHUNK = 512
 
 
 def landau_naive(x):
-    """One x: direct quadrature over the 15001 nodes (the native cost)."""
+    """One x: direct quadrature over the 751 nodes (the native cost)."""
     return float(np.dot(_W, np.exp(_AMP - x * _T)) / np.pi)
 
 
 def landau_smooth(x):
-    """Vectorized over x, chunked so the x-by-node array stays under 64 MB."""
+    """Vectorized over x, chunked so the x-by-node array stays small."""
     x = np.atleast_1d(np.asarray(x, dtype=float))
     out = np.empty_like(x)
     for i in range(0, x.size, _CHUNK):
@@ -72,8 +71,8 @@ fn = treeweave.fit(lambda x: float(landau_smooth(x[0])[0]), a, b, tol=1e-10)
 print(fn)
 
 n = 1_000_000  # batch / sorted points
-n_scalar = 100_000  # scalar-API points
-n_native = 256  # brute-force sample (15001-node quadrature each)
+n_scalar = 10_000  # scalar-API points (interpreter per-point loops are slow)
+n_native = 256  # brute-force sample (751-node quadrature each)
 rng = np.random.default_rng(7)
 xs = rng.uniform(a, b, n)
 xs_sorted = np.sort(xs)
@@ -83,43 +82,36 @@ def mevals(count, seconds):
     return count / (seconds * 1e6)
 
 
+def best_s(run):
+    """Seconds of the fastest of 10 passes, the protocol of benchmarks/landau_bench.cpp."""
+    return min(timeit.repeat(run, number=1, repeat=10))
+
+
+def scalar_loop(f, pts):
+    """One call per point, as Python code that has no batch does it."""
+    sink = 0.0
+    for x in pts:
+        sink += f(float(x))
+    assert np.isfinite(sink)
+
+
 xs_native = xs[:n_native]
 
 # --- native rate: brute-force quadrature over the small sample (mode-independent) ---
-sink = 0.0
-for x in xs_native:  # warm-up
-    sink += landau_naive(x)
-t0 = time.perf_counter()
-for x in xs_native:
-    sink += landau_naive(x)
-nat_s = time.perf_counter() - t0
-assert np.isfinite(sink)
+nat_s = best_s(lambda: scalar_loop(landau_naive, xs_native))
 nat_rate = mevals(n_native, nat_s)  # Mevals/s, reused in every mode
 
 # --- single-eval: the scalar API, one point at a time ------------------------
 xs_scalar = xs[:n_scalar]
-sink = 0.0
-for x in xs_scalar:  # warm-up
-    sink += fn(float(x))
-t0 = time.perf_counter()
-for x in xs_scalar:
-    sink += fn(float(x))
-tw_single_s = time.perf_counter() - t0
-assert np.isfinite(sink)
+tw_single_s = best_s(lambda: scalar_loop(fn, xs_scalar))
 
 # --- multi-eval: the unsorted batch (in-place, allocation-free) --------------
 tw_buf = np.empty(n)
-fn(xs, out=tw_buf)  # warm-up
-t0 = time.perf_counter()
-fn(xs, out=tw_buf)
-tw_multi_s = time.perf_counter() - t0
+tw_multi_s = best_s(lambda: fn(xs, out=tw_buf))
 assert np.isfinite(tw_buf.sum())
 
 # --- sorted-eval: the 1-D ascending fast path --------------------------------
-fn(xs_sorted, sorted=True, out=tw_buf)  # warm-up
-t0 = time.perf_counter()
-fn(xs_sorted, sorted=True, out=tw_buf)
-tw_sorted_s = time.perf_counter() - t0
+tw_sorted_s = best_s(lambda: fn(xs_sorted, sorted=True, out=tw_buf))
 assert np.isfinite(tw_buf.sum())
 
 # --- accuracy of every method, treeweave included, on one check sample ------
@@ -151,22 +143,11 @@ tw_relmax, max_rel = rel_errors(fn)
 
 def time_numpy_api(p):
     """single: the scalar call per point; multi/sorted: one vectorized call."""
-    sink = 0.0
-    for x in xs_scalar:  # warm-up
-        sink += p(float(x))
-    t0 = time.perf_counter()
-    for x in xs_scalar:
-        sink += p(float(x))
-    single = mevals(n_scalar, time.perf_counter() - t0)
-    assert np.isfinite(sink)
-    rates = [single]
-    for pts in (xs, xs_sorted):
-        p(pts)  # warm-up
-        t0 = time.perf_counter()
-        y = p(pts)
-        rates.append(mevals(n, time.perf_counter() - t0))
-        assert np.isfinite(y.sum())
-    return rates
+    return [
+        mevals(n_scalar, best_s(lambda: scalar_loop(p, xs_scalar))),
+        mevals(n, best_s(lambda: p(xs))),
+        mevals(n, best_s(lambda: p(xs_sorted))),
+    ]
 
 
 baselines = []
@@ -226,7 +207,7 @@ tw_multi = mevals(n, tw_multi_s)
 tw_sorted = mevals(n, tw_sorted_s)
 
 print(
-    f"phi(x) = Landau density (15001-node trapezoid in u=ln t on [{U0}, {U1}]), "
+    f"phi(x) = Landau density (751-node trapezoid in u=ln t on [{U0}, {U1}]), "
     f"fit on [{a:.1f}, {b:.1f}], relative tol 1e-10"
 )
 print(f"  max rel err: {max_rel:.3e}")

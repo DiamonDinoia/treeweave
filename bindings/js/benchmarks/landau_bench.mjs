@@ -14,14 +14,14 @@ const b = 60.0;
 const tol = 1e-10;
 
 // Fair baseline: direct quadrature of the classic Landau density, copied from
-// benchmarks/landau_bench.cpp: trapezoid in u = ln t on [-22, 8], 15001 nodes,
-// h = 0.002, weight 0.5 on the two end nodes. The x-free factor is tabulated
+// benchmarks/landau_bench.cpp: trapezoid in u = ln t on [-22, 8], 751 nodes,
+// h = 0.04, weight 0.5 on the two end nodes. The x-free factor is tabulated
 // once, so the same smooth sum is both the fit target and the native rate.
 const U0 = -22.0;
 const U1 = 8.0;
-const H = 0.002;
-const PANELS = 15000;
-const N = PANELS + 1; // 15001 nodes
+const H = 0.04;
+const PANELS = 750;
+const N = PANELS + 1; // 751 nodes
 
 const tArr = new Float64Array(N); // t = exp(u)
 const ampArr = new Float64Array(N); // -t * u (the x-free part of the exponent)
@@ -49,7 +49,7 @@ const fn = await Treeweave.fit((x) => landauNaive(x[0]), a, b, tol, { backend: "
 
 const n = 1_000_000; // batch / sorted points
 const nScalar = 100_000; // scalar-API points
-const nNative = 256; // brute-force sample (15001-node quadrature each)
+const nNative = 256; // brute-force sample (751-node quadrature each)
 const nRand = 4096; // random part of the accuracy set (first stream points)
 // Added part of the shared check set: quarter-octave offsets in the first and
 // last knot intervals at each endpoint, and a dense window at the peak x_p,
@@ -94,36 +94,38 @@ for (let i = 0; i < nRand + nAdd; ++i) {
 const relmax = asInf(maxAbs / maxRef);
 
 const mevals = (count, seconds) => count / (seconds * 1e6);
-const now = () => performance.now() / 1000;
+
+// Seconds of the fastest of 10 passes, the protocol of benchmarks/landau_bench.cpp.
+function bestS(pass) {
+    let best = Infinity;
+    for (let p = 0; p < 10; ++p) {
+        const t0 = performance.now();
+        pass();
+        best = Math.min(best, (performance.now() - t0) / 1000);
+    }
+    return best;
+}
 
 // --- native rate: naive quadrature over the small sample (mode-independent) ---
 let sink = 0;
-for (let i = 0; i < nNative; ++i) sink += landauNaive(xs[i]); // warm-up
-let t0 = now();
-for (let i = 0; i < nNative; ++i) sink += landauNaive(xs[i]);
-const natS = now() - t0;
+const natS = bestS(() => {
+    for (let i = 0; i < nNative; ++i) sink += landauNaive(xs[i]);
+});
 if (!Number.isFinite(sink)) throw new Error("sink went non-finite");
 const natRate = mevals(nNative, natS); // Mevals/s, reused in every mode
 
 // --- single-eval -------------------------------------------------------------
-for (let i = 0; i < nScalar; ++i) sink += fn.eval(xs[i]); // warm-up
-t0 = now();
-for (let i = 0; i < nScalar; ++i) sink += fn.eval(xs[i]);
-const twSingleS = now() - t0;
+const twSingleS = bestS(() => {
+    for (let i = 0; i < nScalar; ++i) sink += fn.eval(xs[i]);
+});
 if (!Number.isFinite(sink)) throw new Error("sink went non-finite");
 
 // --- multi-eval (in place) ---------------------------------------------------
 const twBuf = new Float64Array(n);
-fn.batch(xs, { out: twBuf }); // warm-up
-t0 = now();
-fn.batch(xs, { out: twBuf });
-const twMultiS = now() - t0;
+const twMultiS = bestS(() => fn.batch(xs, { out: twBuf }));
 
 // --- sorted-eval -------------------------------------------------------------
-fn.sorted(xsSorted, { out: twBuf }); // warm-up
-t0 = now();
-fn.sorted(xsSorted, { out: twBuf });
-const twSortedS = now() - t0;
+const twSortedS = bestS(() => fn.sorted(xsSorted, { out: twBuf }));
 
 // --- throughput (Mevals/s) and speedup per mode ------------------------------
 const twSingle = mevals(nScalar, twSingleS);

@@ -1,8 +1,8 @@
 % landau_bench.m: treeweave vs a fair brute-force Landau-density eval.
 % See benchmarks/landau_bench.cpp for the rationale. landau(x) = (1/pi) *
 % int_0^inf exp(-t ln t - x t) sin(pi t) dt (CERNLIB DENLAN / TMath::Landau
-% convention): a fixed trapezoid in u = ln t on [-22, 8], 15001 nodes,
-% h = 0.002, endpoint weight 0.5, yet smooth on [-2.5, 60]: fit once, eval a
+% convention): a fixed trapezoid in u = ln t on [-22, 8], 751 nodes,
+% h = 0.04, endpoint weight 0.5, yet smooth on [-2.5, 60]: fit once, eval a
 % polynomial. Times single/multi/sorted; the native rate is sampled over
 % n_native and reused. Octave spline, pchip and interp1 'linear' are the
 % native interpolator baselines.
@@ -17,27 +17,26 @@ tol = 1e-10;
 % Fair baseline: direct numerical quadrature. The substitution t = exp(u)
 % gives one fixed trapezoid grid in u on [-22, 8]; the integrand decays
 % doubly-exponentially at both ends, so this covers every x in [-2.5, 60].
-% The x-free node factors are tabulated once. Vectorized over the 15001
+% The x-free node factors are tabulated once. Vectorized over the 751
 % nodes, one sum per scalar x; it stays a plain handle so the MEX fit
 % callback can resolve it (a script-local function cannot). The C ABI fit
 % callback is pointwise, so x(1) is used as in the C++ bench.
-u   = -22 + (0:15000) * 0.002;            % 15001 nodes, h = 0.002
+u   = -22 + (0:750) * 0.04;               % 751 nodes, h = 0.04
 t   = exp(u);
-hw  = 0.002 * ones(1, 15001);
-hw([1 15001]) = 0.001;                    % trapezoid endpoint weight 0.5*h
+hw  = 0.04 * ones(1, 751);
+hw([1 751]) = 0.02;                       % trapezoid endpoint weight 0.5*h
 amp = -t .* u;                            % x-free part of the exponent
 cw  = hw .* t .* sin(pi * t);
 landau_naive = @(x) (1/pi) * sum(cw .* exp(amp - x .* t));
 
 % The baseline knots need the same phi values at up to 2^22 knots per
 % attempt; one arrayfun call per knot is too slow. Evaluate a block of knots
-% as one chunk-by-15001 matrix with the exponent as one sum inside one exp,
+% as one chunk-by-751 matrix with the exponent as one sum inside one exp,
 % exp(amp - x*t), the same term the scalar sum above evaluates. Never
 % multiply two separate exponentials: at x = -2.5 one factor overflows to
-% Inf while the other underflows to 0, and Inf*0 = NaN. 512 x 15001 doubles
-% is 61 MB per matrix, under the 512 MB block budget. Only the baseline
+% Inf while the other underflows to 0, and Inf*0 = NaN. Only the baseline
 % knots use this; the timed naive row keeps the per-call sum above.
-chunk = 512;                              % 512 x 15001 doubles = 61 MB
+chunk = 512;                              % 512 x 751 doubles = 3 MB
 landau_vec = @(X) cell2mat(arrayfun(@(k) sum(cw .* exp(amp - X(k:min(k + chunk - 1, end)).' * t), 2).', ...
                1:chunk:numel(X), 'UniformOutput', false)) / pi;
 
@@ -52,8 +51,9 @@ assert(max(dchk) <= 1e-14, 'landau_vec disagrees with landau_naive');
 fn = treeweave(@(x) landau_naive(x(1)), [a], [b], tol, 'dim', 1, 'out_dim', 1);
 
 n = 1e6;            % batch / sorted points
-n_scalar = 10000;   % scalar-API points (interpreter per-point loops are slow)
-n_native = 256;     % brute-force sample (15001-node quadrature each)
+n_scalar = 20;      % scalar-API points (one call on 2^21 knots takes 50 ms)
+n_native = 256;     % brute-force sample (751-node quadrature each)
+n_passes = 10;      % each rate is that of the fastest pass, as in landau_bench.cpp
 X = a + (b - a) * rand(n, 1);
 Xsorted = sort(X);
 
@@ -77,25 +77,33 @@ max_rel   = max(mrel);
 Xnative   = X(1:n_native);
 
 % --- native rate: brute-force sum over the small sample (mode-independent) ----
-s = 0; for i = 1:n_native, s = s + landau_naive(Xnative(i)); end       % warm-up
-t = tic; s = 0; for i = 1:n_native, s = s + landau_naive(Xnative(i)); end; nat_s = toc(t);
+nat_s = Inf;
+for p = 1:n_passes
+    t = tic; s = 0; for i = 1:n_native, s = s + landau_naive(Xnative(i)); end; nat_s = min(nat_s, toc(t));
+end
 assert(isfinite(s));
 nat_rate = n_native / (nat_s * 1e6);   % Mevals/s, reused in every mode
 
 % --- single-eval: the scalar API, one point at a time ------------------------
 Xs = X(1:n_scalar);
-s = 0; for i = 1:n_scalar, s = s + fn.eval(Xs(i)); end                % warm-up
-t = tic; s = 0; for i = 1:n_scalar, s = s + fn.eval(Xs(i)); end; tw_single_s = toc(t);
+tw_single_s = Inf;
+for p = 1:n_passes
+    t = tic; s = 0; for i = 1:n_scalar, s = s + fn.eval(Xs(i)); end; tw_single_s = min(tw_single_s, toc(t));
+end
 assert(isfinite(s));
 
 % --- multi-eval: the unsorted batch ------------------------------------------
-Yt = fn.eval(X);                       % warm-up
-t = tic; Yt = fn.eval(X); tw_multi_s = toc(t);
+tw_multi_s = Inf;
+for p = 1:n_passes
+    t = tic; Yt = fn.eval(X); tw_multi_s = min(tw_multi_s, toc(t));
+end
 assert(isfinite(sum(Yt)));
 
 % --- sorted-eval: the 1-D ascending fast path --------------------------------
-Yt = fn.eval(Xsorted, 'sorted', true);                  % warm-up
-t = tic; Yt = fn.eval(Xsorted, 'sorted', true); tw_sorted_s = toc(t);
+tw_sorted_s = Inf;
+for p = 1:n_passes
+    t = tic; Yt = fn.eval(Xsorted, 'sorted', true); tw_sorted_s = min(tw_sorted_s, toc(t));
+end
 assert(isfinite(sum(Yt)));
 
 % --- native interpolators, each grown until it meets tol on the check sample -
@@ -138,15 +146,16 @@ for m = 1:numel(methods)
     if bl(m).conv, conv_word = 'yes'; else conv_word = 'no'; end
     fprintf('  growth: %s reached %s, relmax %.3e, converged %s, %.1f s\n', methods{m}, bl(m).size, bl(m).relmax, conv_word, toc(tg));
     if bl(m).conv
-        s = 0; for i = 1:n_scalar, s = s + ev(Xs(i)); end              % warm-up
-        t = tic; s = 0; for i = 1:n_scalar, s = s + ev(Xs(i)); end; bl(m).single = n_scalar / (toc(t) * 1e6);
-        assert(isfinite(s));
-        Yt = ev(X);                                                    % warm-up
-        t = tic; Yt = ev(X); bl(m).multi = n / (toc(t) * 1e6);
-        assert(isfinite(sum(Yt)));
-        Yt = ev(Xsorted);                                              % warm-up
-        t = tic; Yt = ev(Xsorted); bl(m).sorted = n / (toc(t) * 1e6);
-        assert(isfinite(sum(Yt)));
+        best = Inf(1, 3);
+        for p = 1:n_passes
+            t = tic; s = 0; for i = 1:n_scalar, s = s + ev(Xs(i)); end; best(1) = min(best(1), toc(t));
+            t = tic; Yt = ev(X); best(2) = min(best(2), toc(t));
+            t = tic; Ys = ev(Xsorted); best(3) = min(best(3), toc(t));
+        end
+        assert(isfinite(s) && isfinite(sum(Yt)) && isfinite(sum(Ys)));
+        bl(m).single = n_scalar / (best(1) * 1e6);
+        bl(m).multi  = n / (best(2) * 1e6);
+        bl(m).sorted = n / (best(3) * 1e6);
     else
         bl(m).single = NaN; bl(m).multi = NaN; bl(m).sorted = NaN;     % no speed claim
     end
@@ -157,7 +166,7 @@ tw_single = n_scalar / (tw_single_s * 1e6);
 tw_multi  = n / (tw_multi_s * 1e6);
 tw_sorted = n / (tw_sorted_s * 1e6);
 
-fprintf('landau(x) = (1/pi) * int_0^inf exp(-t ln t - x t) sin(pi t) dt (15001-node fixed trapezoid), fit on [%.1f, %.1f], relative tol %.0e\n', a, b, tol);
+fprintf('landau(x) = (1/pi) * int_0^inf exp(-t ln t - x t) sin(pi t) dt (751-node fixed trapezoid), fit on [%.1f, %.1f], relative tol %.0e\n', a, b, tol);
 fprintf('  max rel err: %.3e\n', max_rel);
 fprintf('  single-eval  treeweave %.1f  native %.4f Mevals/s  speedup %.1fx\n', tw_single, nat_rate, tw_single / nat_rate);
 fprintf('  multi-eval   treeweave %.1f  native %.4f Mevals/s  speedup %.1fx\n', tw_multi, nat_rate, tw_multi / nat_rate);
