@@ -41,7 +41,7 @@ For smooth functions, integration is seamless and it only requires 3 lines of co
 The benchmarks fit the Landau density, whose naive form is a numerical integral, and compare treeweave against that baseline. CI writes the current numbers into the summary below. The [comparison page](https://diamondinoia.github.io/treeweave/comparison.html) has the rules and the full table.
 
 <!-- bench-summary -->
-Grown baselines are grown to the same tolerance. Direct library calls (Boost, SciPy) are evaluated as they are. Against 18 native baselines in 5 languages, treeweave's throughput is 1.8× to 178× theirs in batch. The ratio is 0.94× to 116× on sorted batches and 0.26× to 40× one point at a time. Against baobzi, the library that inspired treeweave, from C: 6.3× in batch, 7.2× on sorted batches, 2.4× one point at a time. The benchmark-showcase CI workflow writes these numbers; see [Benchmarks](#benchmarks).
+Grown baselines are grown to the same tolerance. Direct library calls (Boost, SciPy) are evaluated as they are. Against 18 native baselines in 5 languages, treeweave's throughput is 1.2× to 143× theirs in batch. The ratio is 2.1× to 166× on sorted batches and 0.22× to 85× one point at a time. Against baobzi, the library that inspired treeweave, from C: 4.0× in batch, 4.4× on sorted batches, 1.8× one point at a time. The benchmark-showcase CI workflow measures every language on one runner (Intel(R) Xeon(R) 6973P-C); see [Benchmarks](#benchmarks).
 <!-- /bench-summary -->
 
 ## Benchmarks
