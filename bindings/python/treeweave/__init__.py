@@ -246,8 +246,8 @@ def fit(
         ``'absolute_max'``, ``'relative_l2'``, ``'absolute_l2'``,
         ``'relative_tail'``, ``'absolute_tail'``, ``'relative_pointwise'``.
     max_depth : int
-        Maximum adaptive tree depth. ``0`` (default) = auto, 50; ``-1`` = the
-        root panel only.
+        Ceiling on the halvings of each axis. ``0`` (default) = auto, 50;
+        ``-1`` = the root panel only.
     max_memory_mib : int
         Memory budget in MiB. ``0`` (default) auto-selects a
         dimension-scaled budget (4/32/256 MiB for dim 1/2/3); ``-1`` disables
@@ -255,7 +255,7 @@ def fit(
     allow_max_depth_leaves : bool
         Allow leaves at max depth (relaxes convergence).
     min_uniform_depth : int
-        Minimum uniform refinement depth before adaptive refinement starts.
+        Halve each axis this many times before the tolerance test.
     filename : str or os.PathLike, optional
         Path of a plain-text fit file. ``None`` (default) means no file. If the
         file exists and its header matches the dtype, dimensions, domain, *tol*

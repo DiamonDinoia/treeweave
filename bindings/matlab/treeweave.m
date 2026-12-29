@@ -20,7 +20,7 @@ classdef treeweave < handle
 %     'tol_kind'              name ('relative_max' (default), 'absolute_max',
 %                             'relative_l2', 'absolute_l2', 'relative_pointwise',
 %                             'relative_tail', 'absolute_tail') or its C value 0..6
-%     'max_depth'             max tree depth (default: 0 → auto: 50; -1 → root panel only)
+%     'max_depth'             max halvings of each axis (default: 0 → auto: 50; -1 → root panel only)
 %     'max_memory_mib'        memory budget in MiB (default: 0 → auto: 4/32/256 MiB by dim; -1 → no cap)
 %     'allow_max_depth_leaves' int bool (default: 0)
 %     'min_uniform_depth'     (default: 0)

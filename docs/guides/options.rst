@@ -25,7 +25,7 @@ These apply to every language binding:
      - How treeweave interprets ``tol`` (see :ref:`tolkind`).
    * - ``max_depth``
      - ``0`` (auto)
-     - Tree-depth ceiling. ``0`` = auto, 50; ``< 0`` = the root panel only;
+     - Ceiling on the halvings of each axis. ``0`` = auto, 50; ``< 0`` = the root panel only;
        ``> 0`` = explicit ceiling. Hitting it without converging throws
        ``MaxDepthExceeded`` (unless ``allow_max_depth_leaves``). 50 is far above
        what any non-singular function needs; lower it to fail fast near a
@@ -43,7 +43,7 @@ These apply to every language binding:
        (inspect via ``Function::non_converged_panels()``) instead of throwing.
    * - ``min_uniform_depth``
      - ``0``
-     - Force BFS to refine every panel to at least this depth, driving the
+     - Halve each axis this many times before the tolerance test, driving the
        leaf-table fast path (see :doc:`performance`). ``0`` = tol-based
        refinement only.
    * - ``filename``

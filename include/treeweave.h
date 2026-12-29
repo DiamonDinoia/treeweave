@@ -85,8 +85,8 @@ typedef enum { TREEWEAVE_F64 = 0, TREEWEAVE_F32 = 1 } treeweave_dtype_t;
  * struct stays plain C. */
 typedef struct {
     treeweave_tol_kind_t tol_kind;
-    /* Tree-depth ceiling: 0 (the default) = auto, 50; <0 = the root panel
-     * only; >0 = explicit ceiling. */
+    /* Ceiling on the halvings of each axis: 0 (the default) = auto, 50; <0 =
+     * the root panel only; >0 = explicit ceiling. */
     int                  max_depth;
     /* Leaf-storage cap during the fit, in MiB. Tri-state: 0 (the default) auto-selects a small, dimension-scaled budget
      * (4/32/256 MiB for input_dim 1/2/3); <0 disables the cap; >0 is an explicit

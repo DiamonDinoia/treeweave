@@ -76,7 +76,7 @@ TreeweaveOptions(;
     max_depth              = 0,                      # 0 = auto (50), -1 = root panel only
     max_memory_mib         = 0,                      # MiB; 0 = auto, -1 = no cap
     allow_max_depth_leaves = 0,                      # bool: allow leaves at max depth
-    min_uniform_depth      = 0)                      # force uniform refinement up to this depth
+    min_uniform_depth      = 0)                      # halve each axis this many times first
 ```
 
 ### Fit file
