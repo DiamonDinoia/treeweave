@@ -110,7 +110,7 @@ Pass keyword arguments to ``fit`` to override defaults:
        ``'relative_pointwise'``.
    * - ``max_depth``
      - ``0`` (auto)
-     - Tree-depth ceiling. ``0`` = auto, 50; ``-1`` = the root panel only. Raises ``RuntimeError`` with ``MaxDepthExceeded`` if hit.
+     - Ceiling on the halvings of each axis. ``0`` = auto, 50; ``-1`` = the root panel only. Raises ``RuntimeError`` with ``MaxDepthExceeded`` if hit.
    * - ``max_memory_mib``
      - ``0`` (auto)
      - Memory budget in MiB. ``0`` = auto (4/32/256 MiB for dim 1/2/3); ``-1`` = no cap.
@@ -119,7 +119,7 @@ Pass keyword arguments to ``fit`` to override defaults:
      - Keep non-converged panels at max depth instead of raising.
    * - ``min_uniform_depth``
      - ``0``
-     - Force uniform refinement to this depth before adaptivity.
+     - Halve each axis this many times before the tolerance test.
    * - ``filename``
      - ``None``
      - Path (``str`` or ``os.PathLike``) of a plain-text fit file. A matching file

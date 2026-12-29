@@ -413,19 +413,9 @@ level without a new fit, so a function that is equally hard in every direction
 gets the 4 children of a quadtree (8 of an octree in 3D) from one failed fit.
 When the tails are within <code class="docutils literal notranslate"><span class="pre">tol</span></code> they do not show the cause of the error, and
 every axis is halved.</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   f varies equally          f varies fast in y only,
-   on both axes              near the lower edge
-   ┌───────┬───────┐        ┌───────────────────┐
-   │       │       │        │                   │
-   │   .   │   .   │        │         .         │
-   │       │       │        │                   │
-   ├───────┼───────┤        ├───────────────────┤
-   │       │       │        │         .         │
-   │   .   │   .   │        ├───────────────────┤
-   │       │       │        │         .         │
-   └───────┴───────┘        └───────────────────┘
-</pre></div>
-</div>
+<p><img alt="Panels of two 2D fits: a bump in the middle, and a layer at the lower edge" src="_images/panels2d.svg" /></p>
+<p>Both fits use tolerance <code class="docutils literal notranslate"><span class="pre">1e-8</span></code>. If each split halved both axes, the fit on the
+right would need 514 panels, not 13.</p>
 <p>Phase 1 stores the result in two flat arrays, Struct-of-Arrays for cache
 locality:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span>   nodes_[]   : the tree (16 B per node for double, 12 B for float)

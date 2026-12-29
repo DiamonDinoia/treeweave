@@ -9,6 +9,10 @@ The batch entry points (``treeweave_batch`` / ``treeweave_sorted`` /
 bindings) amortize leaf lookup and vectorize the polynomial evaluation across
 points. Prefer them to a scalar loop for anything beyond a handful of points.
 
+C++ has one exception. The compiler inlines a scalar loop over a 1D fit, and the
+batch sorts unsorted points first, so the loop can be as fast as the batch.
+Sorted points are faster in the ``sorted`` path.
+
 This matters most in MATLAB/Octave, where single-point eval carries an extra
 per-call overhead from the mwrap binding layer, not from treeweave; see
 :doc:`/known-issues`. The batch path amortises that overhead to ~zero.
@@ -74,9 +78,9 @@ Cross-language throughput and latency
 
 Landau density benchmarked from all 7 bindings against native recomputation.
 Bars: Mevals/s (log scale); labels: within-language speedup.
-Cross-language Mevals/s is not comparable, because the CI runners differ.
-Compare each language's treeweave bar to its own native bar.
-The ``benchmark-showcase`` CI matrix regenerates these charts.
+Every language runs on the same CI runner and calls the same build. Each bar is
+the fastest of 10 passes. The ``benchmark-showcase`` workflow regenerates these
+charts.
 
 Throughput, Mevals/s, higher is better
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

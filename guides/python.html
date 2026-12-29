@@ -477,7 +477,7 @@ scalar or a length-<code class="docutils literal notranslate"><span class="pre">
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">max_depth</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0</span></code> (auto)</p></td>
-<td><p>Tree-depth ceiling. <code class="docutils literal notranslate"><span class="pre">0</span></code> = auto, 50; <code class="docutils literal notranslate"><span class="pre">-1</span></code> = the root panel only. Raises <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code> with <code class="docutils literal notranslate"><span class="pre">MaxDepthExceeded</span></code> if hit.</p></td>
+<td><p>Ceiling on the halvings of each axis. <code class="docutils literal notranslate"><span class="pre">0</span></code> = auto, 50; <code class="docutils literal notranslate"><span class="pre">-1</span></code> = the root panel only. Raises <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code> with <code class="docutils literal notranslate"><span class="pre">MaxDepthExceeded</span></code> if hit.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">max_memory_mib</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0</span></code> (auto)</p></td>
@@ -489,7 +489,7 @@ scalar or a length-<code class="docutils literal notranslate"><span class="pre">
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">min_uniform_depth</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0</span></code></p></td>
-<td><p>Force uniform refinement to this depth before adaptivity.</p></td>
+<td><p>Halve each axis this many times before the tolerance test.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">filename</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>

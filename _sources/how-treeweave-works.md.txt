@@ -87,19 +87,10 @@ gets the 4 children of a quadtree (8 of an octree in 3D) from one failed fit.
 When the tails are within `tol` they do not show the cause of the error, and
 every axis is halved.
 
-```
-   f varies equally          f varies fast in y only,
-   on both axes              near the lower edge
-   ┌───────┬───────┐        ┌───────────────────┐
-   │       │       │        │                   │
-   │   .   │   .   │        │         .         │
-   │       │       │        │                   │
-   ├───────┼───────┤        ├───────────────────┤
-   │       │       │        │         .         │
-   │   .   │   .   │        ├───────────────────┤
-   │       │       │        │         .         │
-   └───────┴───────┘        └───────────────────┘
-```
+![Panels of two 2D fits: a bump in the middle, and a layer at the lower edge](_static/panels2d/panels2d.svg)
+
+Both fits use tolerance `1e-8`. If each split halved both axes, the fit on the
+right would need 514 panels, not 13.
 
 Phase 1 stores the result in two flat arrays, Struct-of-Arrays for cache
 locality:

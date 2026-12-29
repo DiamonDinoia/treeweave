@@ -357,7 +357,7 @@ ABI fields.</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">max_depth</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0</span></code> (auto)</p></td>
-<td><p>Tree-depth ceiling. <code class="docutils literal notranslate"><span class="pre">0</span></code> = auto, 50; <code class="docutils literal notranslate"><span class="pre">&lt;</span> <span class="pre">0</span></code> = the root panel only;
+<td><p>Ceiling on the halvings of each axis. <code class="docutils literal notranslate"><span class="pre">0</span></code> = auto, 50; <code class="docutils literal notranslate"><span class="pre">&lt;</span> <span class="pre">0</span></code> = the root panel only;
 <code class="docutils literal notranslate"><span class="pre">&gt;</span> <span class="pre">0</span></code> = explicit ceiling. Hitting it without converging throws
 <code class="docutils literal notranslate"><span class="pre">MaxDepthExceeded</span></code> (unless <code class="docutils literal notranslate"><span class="pre">allow_max_depth_leaves</span></code>). 50 is far above
 what any non-singular function needs; lower it to fail fast near a
@@ -378,7 +378,7 @@ panel.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">min_uniform_depth</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0</span></code></p></td>
-<td><p>Force BFS to refine every panel to at least this depth, driving the
+<td><p>Halve each axis this many times before the tolerance test, driving the
 leaf-table fast path (see <a class="reference internal" href="performance.html"><span class="doc">Performance</span></a>). <code class="docutils literal notranslate"><span class="pre">0</span></code> = tol-based
 refinement only.</p></td>
 </tr>

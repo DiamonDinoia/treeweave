@@ -106,7 +106,7 @@ Available fields (all keyword-only, all have defaults):
        ``"relative_pointwise"``.
    * - ``max_depth``
      - ``0`` (auto)
-     - Tree-depth ceiling. ``0`` = auto, 50; ``-1`` = the root panel only.
+     - Ceiling on the halvings of each axis. ``0`` = auto, 50; ``-1`` = the root panel only.
    * - ``max_memory_mib``
      - ``0`` (auto)
      - Memory budget in MiB. ``0`` = auto (4/32/256 MiB for dim 1/2/3); ``-1`` = no cap.
@@ -115,7 +115,7 @@ Available fields (all keyword-only, all have defaults):
      - Keep non-converged panels at max depth instead of throwing.
    * - ``min_uniform_depth``
      - ``0``
-     - Force uniform refinement to this depth before adaptivity.
+     - Halve each axis this many times before the tolerance test.
 
 Fit file
 --------
